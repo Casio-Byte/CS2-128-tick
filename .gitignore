@@ -12,3 +12,9 @@ __pycache__/
 *.p12
 *.key
 pfx_password*
+# Linux build output and Valve's Linux libraries
+*.so
+dist/
+linux/cs2server_sh.h
+linux/cs2-server
+server.conf

@@ -16,9 +16,10 @@ v4 is a from-scratch rewrite with its own patch engine (`engine/`), built from a
 |---|---|
 | [`launcher/`](launcher/README.md) | **Game launcher**: pick 128 / 256 → Launch CS2. Waits for Steam, patches, runs `steam.exe -applaunch 730 -insecure`, watches the game's `cs2.exe`, restores 64 tick when CS2 exits. Backups live outside the game folder and restore puts the exact original files back (bytes, timestamps, attributes). Info tab with a tick-rate check. |
 | [`server-launcher/`](server-launcher/README.md) | **Server launcher**: SteamCMD install/update, the same patch, MatchZy / Retakes + InstaDefuse modes, server in its own window (RCON in the background), players (kick / ban), MatchZy matches by Steam profile with map picks or veto, admins, connection info, tick-rate + plugin check. |
+| [`linux/`](linux/README.md) | **Linux server tool** (`cs2-server`, static x86-64 binary): headless counterpart of the server launcher for Linux dedicated servers: SteamCMD install/update, plugins and modes, foreground or systemd service, RCON, players / kick / ban, admins, MatchZy matches, connection info. The Linux tick patch has **no tables yet** (the Linux `.so` files are different binaries), so 128 / 256 tick is refused on Linux until a Linux build is analysed; 64 tick runs. |
 | [`engine/`](engine/) | v4 engine: 618 edits on 1.42.0.1 (engine2 107 + 1 instruction edit, server 197, client 301 + 4 constants each). Every 1/64 / 64.0 use that is left alone is listed with its reason in [`docs/coverage_1420.txt`](docs/coverage_1420.txt), together with a comparison against the v2.4.1/v3 engine below. |
 
-Build both with `./build_v4.sh`. Only CS2 1.42.0.1 is supported by v4 so far; other builds are refused and nothing is changed. The v2.4.1 patcher below is unchanged.
+Build with `./build_v4.sh` (`windows`, `linux`, `test` or all). [GitHub Actions](.github/workflows/build.yml) builds the Windows exes on both a Linux cross compiler and native Windows (MSYS2), builds and tests the Linux binary, and test-installs the real plugins on Linux; the binaries are attached to each run as artifacts (no releases are published automatically). Only CS2 1.42.0.1 is supported by v4 so far; other builds are refused and nothing is changed. The v2.4.1 patcher below is unchanged.
 
 ## Why a patch?
 
