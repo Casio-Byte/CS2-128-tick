@@ -5,7 +5,7 @@
 #   ./build_v4.sh linux      -> dist/linux/cs2-server   (static x86-64 binary)
 #   ./build_v4.sh test       -> builds and runs the Linux patch-layer self-test
 # Windows needs MinGW-w64: on Linux the cross compiler (gcc-mingw-w64-x86-64);
-# on Windows MSYS2 MINGW64 with CROSS= (empty), e.g.  CROSS= ./build_v4.sh windows
+# on Windows MSYS2 (UCRT64 or MINGW64) with CROSS= (empty), e.g.  CROSS= ./build_v4.sh windows
 # The patch engine (engine/) is compiled into every binary. No Valve files are needed to build.
 set -euo pipefail
 cd "$(dirname "$0")"
