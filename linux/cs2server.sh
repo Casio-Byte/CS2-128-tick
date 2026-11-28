@@ -29,7 +29,7 @@ state_set() { # root key value
 }
 
 WORK=''
-cleanup() { [ -n "$WORK" ] && rm -rf "$WORK"; }
+cleanup() { if [ -n "$WORK" ]; then rm -rf "$WORK"; fi; }
 trap cleanup EXIT INT TERM
 work() { [ -n "$WORK" ] || WORK=$(mktemp -d "${TMPDIR:-/tmp}/cs2l.XXXXXX"); }
 
