@@ -1078,7 +1078,8 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
         }
         if (front) {
             char *o = Exec("getpos", 2500);
-            if (o) { answered = 1; if (strstr(o, "setpos ")) ingame = TRUE; }
+            /* "SV: Cheat command 'getpos' ignored" comes from the server, so we're on it (sv_cheats is turned on next) */
+            if (o) { answered = 1; if (strstr(o, "setpos ") || (strstr(o, "SV:") && strstr(o, "getpos"))) ingame = TRUE; }
             free(o);
         }
         if (!ingame && NowMs() - lastSay > 15000) {
