@@ -175,30 +175,29 @@ static void Attach(BOOL needGame)
 /* ------------------------------------------------------------------ keys (keypad, scancodes) */
 /* scancodes of the keypad keys bound by ticktest_auto.cfg */
 #define K_EXEC  0x37   /* KP_MULTIPLY  exec tt_cmd */
-#define K_POS   0x52   /* KP_INS       getpos      */
-#define K_JUMP  0x4F   /* KP_END       +jump       */
-#define K_DUCK  0x50   /* KP_DOWNARROW +duck       */
-#define K_LEFT  0x4B   /* KP_LEFTARROW +moveleft   */
-#define K_RIGHT 0x4D   /* KP_RIGHTARROW +moveright */
-#define K_FWD   0x48   /* KP_UPARROW   +forward    */
+#define K_POS   0x52   /* KP_0         getpos      */
+#define K_JUMP  0x4F   /* KP_1         +jump       */
+#define K_DUCK  0x50   /* KP_2         +duck       */
+#define K_LEFT  0x4B   /* KP_4         +moveleft   */
+#define K_RIGHT 0x4D   /* KP_6         +moveright  */
+#define K_FWD   0x48   /* KP_8         +forward    */
 #define K_FIRE  0x4C   /* KP_5         +attack     */
 static const char *AUTO_CFG =
     "// ticktest_auto.cfg - written by ticktest_runner. Binds keypad keys used by the automatic test run.\n"
     "// Run once per CS2 session: exec ticktest_auto   (undo: exec ticktest_auto_off)\n"
     "bind \"KP_MULTIPLY\" \"exec tt_cmd\"\n"
-    "bind \"KP_INS\" \"getpos\"\n"
-    "bind \"KP_END\" \"+jump\"\n"
-    "bind \"KP_DOWNARROW\" \"+duck\"\n"
-    "bind \"KP_LEFTARROW\" \"+moveleft\"\n"
-    "bind \"KP_RIGHTARROW\" \"+moveright\"\n"
-    "bind \"KP_UPARROW\" \"+forward\"\n"
+    "bind \"KP_0\" \"getpos\"\n"
+    "bind \"KP_1\" \"+jump\"\n"
+    "bind \"KP_2\" \"+duck\"\n"
+    "bind \"KP_4\" \"+moveleft\"\n"
+    "bind \"KP_6\" \"+moveright\"\n"
+    "bind \"KP_8\" \"+forward\"\n"
     "bind \"KP_5\" \"+attack\"\n"
-    "cl_showpos 1\n"
     "echo \"ticktest_auto.cfg loaded - keypad keys are bound for ticktest_runner\"\n";
 static const char *AUTO_OFF_CFG =
     "// ticktest_auto_off.cfg - removes the keypad binds of ticktest_auto.cfg\n"
-    "unbind \"KP_MULTIPLY\"\nunbind \"KP_INS\"\nunbind \"KP_END\"\nunbind \"KP_DOWNARROW\"\nunbind \"KP_LEFTARROW\"\n"
-    "unbind \"KP_RIGHTARROW\"\nunbind \"KP_UPARROW\"\nunbind \"KP_5\"\necho \"ticktest keypad binds removed\"\n";
+    "unbind \"KP_MULTIPLY\"\nunbind \"KP_0\"\nunbind \"KP_1\"\nunbind \"KP_2\"\nunbind \"KP_4\"\n"
+    "unbind \"KP_6\"\nunbind \"KP_8\"\nunbind \"KP_5\"\necho \"ticktest keypad binds removed\"\n";
 
 static volatile LONG g_abort;
 static void CheckAbort(void)
@@ -227,6 +226,18 @@ static void KeyRaw(WORD sc, BOOL down)
 }
 static void Key(WORD sc, BOOL down) { EnsureFront(); KeyRaw(sc, down); }
 static void Tap(WORD sc, int ms) { Key(sc, TRUE); Sleep(ms); KeyRaw(sc, FALSE); }
+/* what a player does: open the console (` key), type a line, Enter, close it */
+static void ConsoleType(const char *line)
+{
+    Tap(0x29, 40); Sleep(600);
+    for (const char *c = line; *c; c++) {
+        INPUT in[2] = { 0 }; in[0].type = in[1].type = INPUT_KEYBOARD;
+        in[0].ki.wScan = in[1].ki.wScan = (WORD)(unsigned char)*c;
+        in[0].ki.dwFlags = KEYEVENTF_UNICODE; in[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+        SendInput(2, in, sizeof in[0]); Sleep(15);
+    }
+    Sleep(150); Tap(0x1C, 40); Sleep(400); Tap(0x29, 40); Sleep(400);
+}
 /* two key events in one SendInput call: e.g. jump down + attack up (jump-throw) */
 static void Key2(WORD a, BOOL adown, WORD b, BOOL bdown)
 {
@@ -1049,16 +1060,22 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
     SetForegroundWindow(g_wnd);
     Log(L"CS2 started - waiting until it is on the server (loading can take a minute). Keep CS2 in front.");
     Sleep(10000);
-    BOOL ingame = FALSE; double lastSay = 0; int answered = 0;
+    BOOL ingame = FALSE; double lastSay = 0, lastType = 0; int answered = 0, typed = 0;
     while (!ingame) {
         CheckAbort();
         if (WaitForSingleObject(g_client, 0) != WAIT_TIMEOUT) Die(L"CS2 closed.");
         if (NowMs() - t0 > 300000) {
-            if (!answered) Die(L"CS2 never answered the runner's keypad keys. In CS2's console run  exec ticktest_auto  - if it\n"
-                               L"         says the file is missing, run  .\\ticktest_runner setup  first. Then try again.");
+            if (!answered) Die(L"CS2 never answered the runner's keypad keys. Check that the developer console is enabled in CS2\n"
+                               L"         (Settings > Game > Enable Developer Console) and that  exec ticktest_auto  works in it.");
             Die(L"CS2 did not get onto the server within 5 minutes (wrong server password?).");
         }
         BOOL front = Cs2Front();
+        /* CS2 loads your own key bindings after +exec, which can wipe the runner's keypad keys: bind them again
+           the way a player would, by typing into the console (needs the developer console enabled) */
+        if (front && !answered && NowMs() - t0 > 45000 && NowMs() - lastType > 20000 && typed < 4) {
+            Log(L"  CS2 isn't answering the keypad keys - typing  exec ticktest_auto  into its console...");
+            ConsoleType("exec ticktest_auto"); lastType = NowMs(); typed++;
+        }
         if (front) {
             char *o = Exec("getpos", 2500);
             if (o) { answered = 1; if (strstr(o, "setpos ")) ingame = TRUE; }
@@ -1074,6 +1091,7 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
     }
     Log(L"In the game.");
     ServerSettingsApply(); Sleep(3000);
+    ExecOk("exec ticktest_auto;cl_showpos 1");     /* binds once more, now that sv_cheats is on */
     ExecOk("jointeam 3 1"); Sleep(4000);
     Log(L"On the server as CT.");
 
