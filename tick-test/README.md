@@ -173,4 +173,4 @@ Keep the fps above the tick rate the whole time (above 128 for 128 tick, above 2
 
 ## Example results
 
-[Mirage, 64 vs 128 tick (29 Nov 2026)](results/2026-11-29_mirage/README.md): input-to-send time halves at 128; jump height is the same; the counter-strafe slide differs by under 1 unit.
+[Mirage, 64 vs 128 tick (29 Nov 2026), two runs](results/2026-11-29_mirage/README.md): input-to-send time halves at 128 (about 14.6 → 7 ms); jump height, counter-strafing, first shot, spray and the window smoke show no meaningful difference.
