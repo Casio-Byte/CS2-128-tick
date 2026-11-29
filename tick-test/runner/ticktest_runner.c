@@ -200,10 +200,16 @@ static const char *AUTO_OFF_CFG =
     "unbind \"KP_6\"\nunbind \"KP_8\"\nunbind \"KP_5\"\necho \"ticktest keypad binds removed\"\n";
 
 static volatile LONG g_abort;
+static BOOL WINAPI CtrlHandler(DWORD t)
+{
+    (void)t; InterlockedExchange(&g_abort, 1);
+    Sleep(15000);            /* the main thread notices, cleans up and exits */
+    return TRUE;
+}
 static void CheckAbort(void)
 {
     if (GetAsyncKeyState(VK_PAUSE) & 0x8000) InterlockedExchange(&g_abort, 1);
-    if (g_abort) { Log(L"Aborted (Pause key)."); InterlockedExchange(&g_abort, 0); RunCleanup(); exit(2); }
+    if (g_abort) { Log(L"Stopped (Pause / Ctrl+C) - putting things back."); InterlockedExchange(&g_abort, 0); RunCleanup(); exit(2); }
 }
 /* never send keys anywhere but CS2: wait until it is in front again */
 static void EnsureFront(void)
@@ -255,16 +261,45 @@ static void ReleaseAll(void)
 }
 
 /* ------------------------------------------------------------------ console log */
-static LONGLONG g_logpos;
+static LONGLONG g_logpos; static DWORD g_logErr;
+static HANDLE LogOpen(void)
+{
+    HANDLE h = CreateFileW(g_conlog, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    g_logErr = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    return h;
+}
+/* real size from an open handle (the folder entry's size lags while CS2 has the file open) */
 static void LogSync(void)
 {
-    WIN32_FILE_ATTRIBUTE_DATA a;
-    g_logpos = GetFileAttributesExW(g_conlog, GetFileExInfoStandard, &a) ? ((LONGLONG)a.nFileSizeHigh << 32) | a.nFileSizeLow : 0;
+    HANDLE h = LogOpen(); LARGE_INTEGER sz = { 0 };
+    if (h != INVALID_HANDLE_VALUE) { GetFileSizeEx(h, &sz); CloseHandle(h); }
+    g_logpos = sz.QuadPart;
+}
+/* what the runner sees of console.log, for the log when CS2 seems not to answer */
+static void LogDiag(void)
+{
+    HANDLE h = LogOpen();
+    if (h == INVALID_HANDLE_VALUE) {
+        Log(L"  console.log: cannot open %ls (Windows error %lu%ls)", g_conlog, g_logErr,
+            g_logErr == 2 ? L": file not there - is -condebug on?" : g_logErr == 32 ? L": CS2 keeps it locked" : L"");
+        return;
+    }
+    LARGE_INTEGER sz; GetFileSizeEx(h, &sz); FILETIME wt; GetFileTime(h, NULL, NULL, &wt);
+    SYSTEMTIME st, lt; FileTimeToSystemTime(&wt, &st); SystemTimeToTzSpecificLocalTime(NULL, &st, &lt);
+    char tail[512] = ""; DWORD got = 0;
+    if (sz.QuadPart > 0) {
+        LARGE_INTEGER p; p.QuadPart = sz.QuadPart > 400 ? sz.QuadPart - 400 : 0; SetFilePointerEx(h, p, NULL, FILE_BEGIN);
+        ReadFile(h, tail, 400, &got, NULL); tail[got] = 0;
+        for (char *c = tail; *c; c++) if (*c == '\r' || *c == '\n') *c = '|';
+    }
+    CloseHandle(h);
+    Log(L"  console.log: %ls, %lld bytes, last written %02d:%02d:%02d", g_conlog, sz.QuadPart, lt.wHour, lt.wMinute, lt.wSecond);
+    Log(L"  console.log ends with: %hs", got > 160 ? tail + got - 160 : tail);
 }
 /* appends newly logged text to *buf; returns bytes read */
 static int LogRead(char **buf, size_t *len)
 {
-    HANDLE h = CreateFileW(g_conlog, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    HANDLE h = LogOpen();
     if (h == INVALID_HANDLE_VALUE) return 0;
     LARGE_INTEGER sz; GetFileSizeEx(h, &sz);
     if (sz.QuadPart < g_logpos) g_logpos = 0;                       /* log was truncated (new session) */
@@ -1063,7 +1098,18 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
     BOOL ingame = FALSE; double lastSay = 0, lastType = 0; int answered = 0, typed = 0;
     while (!ingame) {
         CheckAbort();
-        if (WaitForSingleObject(g_client, 0) != WAIT_TIMEOUT) Die(L"CS2 closed.");
+        if (WaitForSingleObject(g_client, 0) != WAIT_TIMEOUT) {
+            /* CS2 sometimes restarts itself once at start: follow the new process */
+            CloseHandle(g_client); g_client = NULL; g_wnd = NULL; g_pid = 0;
+            Log(L"  CS2's process ended - checking whether it restarted itself...");
+            double tr = NowMs();
+            while (!(g_pid = FindCs2Pid()) && NowMs() - tr < 60000) { CheckAbort(); Sleep(1000); }
+            if (!g_pid) Die(L"CS2 closed.");
+            g_client = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, g_pid);
+            while (!g_wnd && NowMs() - tr < 120000) { FindWin fw = { g_pid, NULL }; EnumWindows(FindGameWin, (LPARAM)&fw); g_wnd = fw.w; CheckAbort(); Sleep(1000); }
+            Log(L"  CS2 restarted - still waiting for it to get onto the server.");
+            continue;
+        }
         if (NowMs() - t0 > 300000) {
             if (!answered) Die(L"CS2 never answered the runner's keypad keys. Check that the developer console is enabled in CS2\n"
                                L"         (Settings > Game > Enable Developer Console) and that  exec ticktest_auto  works in it.");
@@ -1075,9 +1121,10 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
         if (front && !answered && NowMs() - t0 > 45000 && NowMs() - lastType > 20000 && typed < 4) {
             Log(L"  CS2 isn't answering the keypad keys - typing  exec ticktest_auto  into its console...");
             ConsoleType("exec ticktest_auto"); lastType = NowMs(); typed++;
+            LogDiag();
         }
         if (front) {
-            char *o = Exec("getpos", 2500);
+            char *o = Exec("getpos", 6000);
             /* "SV: Cheat command 'getpos' ignored" comes from the server, so we're on it (sv_cheats is turned on next) */
             if (o) { answered = 1; if (strstr(o, "setpos ") || (strstr(o, "SV:") && strstr(o, "getpos"))) ingame = TRUE; }
             free(o);
@@ -1153,6 +1200,7 @@ int wmain(int argc, wchar_t **argv)
     GetModuleFileNameW(NULL, g_exedir, MAX_PATH); PathRemoveFileSpecW(g_exedir);
     _snwprintf(g_ini, MAX_PATH, L"%ls\\ticktest_runner.ini", g_exedir);
     SetProcessDPIAware();
+    SetConsoleCtrlHandler(CtrlHandler, TRUE);
     timeBeginPeriod(1);
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&g_wic))) Die(L"WIC is not available");
