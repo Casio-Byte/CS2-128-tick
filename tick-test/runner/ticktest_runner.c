@@ -178,8 +178,8 @@ static void Attach(BOOL needGame)
 #define K_POS   0x52   /* KP_0         getpos      */
 #define K_JUMP  0x4F   /* KP_1         +jump       */
 #define K_DUCK  0x50   /* KP_2         +duck       */
-#define K_LEFT  0x4B   /* KP_4         +moveleft   */
-#define K_RIGHT 0x4D   /* KP_6         +moveright  */
+#define K_LEFT  0x4B   /* KP_4         +left (CS2) */
+#define K_RIGHT 0x4D   /* KP_6         +right (CS2)*/
 #define K_FWD   0x48   /* KP_8         +forward    */
 #define K_FIRE  0x4C   /* KP_5         +attack     */
 static const char *AUTO_CFG =
@@ -189,8 +189,8 @@ static const char *AUTO_CFG =
     "bind \"KP_0\" \"getpos\"\n"
     "bind \"KP_1\" \"+jump\"\n"
     "bind \"KP_2\" \"+duck\"\n"
-    "bind \"KP_4\" \"+moveleft\"\n"
-    "bind \"KP_6\" \"+moveright\"\n"
+    "bind \"KP_4\" \"+left\"\n"
+    "bind \"KP_6\" \"+right\"\n"
     "bind \"KP_8\" \"+forward\"\n"
     "bind \"KP_5\" \"+attack\"\n"
     "echo \"ticktest_auto.cfg loaded - keypad keys are bound for ticktest_runner\"\n";
@@ -363,9 +363,28 @@ static int ParsePositions(const char *s, Pos *out, int max)
 
 /* ------------------------------------------------------------------ settings (ticktest_runner.ini) */
 /* automatic spots (auto mode): derived from the spawn point; saved spots win */
-static double g_base[5]; static BOOL g_hasBase;
+static double g_base[5]; static BOOL g_hasBase; static char g_map[128];
+/* de_mirage: fixed spots, the same at every rate and every run */
+static const char *MIRAGE_SPOTS[][2] = {
+    /* CT spawn: open, flat ground for jumps and strafes */
+    { "jump",           "setpos -1656 -1800 -200;setang 0 -1.46 0" },
+    { "strafe",         "setpos -1656 -1800 -200;setang 0 -1.46 0" },
+    /* CT spawn, aimed at the blank blue wall above the wooden gate (first shot and spray) */
+    { "wall",           "setpos -1656 -1800 -200;setang -24.5 -32.3 0" },
+    /* T spawn window smoke: Valve's official lineup, corner by the bin, jump-throw */
+    { "grenade1",       "setpos 1422.95 -55.97 -167.97;setang -20.41 -168.49 0" },
+    { "grenade1_throw", "jump" },
+    /* camera above mid looking west at window, to see where the smoke lands (noclip so it stays in the air) */
+    { "grenade1_view",  "noclip 1;setpos -300 -650 300;setang 25 180 0" },
+};
 static BOOL AutoSpot(const wchar_t *name, char *out, int cch)
 {
+    if (!_stricmp(g_map, "de_mirage")) {
+        char n[64]; WideCharToMultiByte(CP_UTF8, 0, name, -1, n, sizeof n, NULL, NULL);
+        for (size_t i = 0; i < sizeof MIRAGE_SPOTS / sizeof MIRAGE_SPOTS[0]; i++)
+            if (!strcmp(n, MIRAGE_SPOTS[i][0])) { snprintf(out, cch, "%s", MIRAGE_SPOTS[i][1]); return TRUE; }
+        return FALSE;
+    }
     if (!g_hasBase) return FALSE;
     double x = g_base[0], y = g_base[1], z = g_base[2], yaw = g_base[4];
     if (!wcscmp(name, L"jump") || !wcscmp(name, L"strafe")) { snprintf(out, cch, "setpos %.3f %.3f %.3f;setang 0 %.3f 0", x, y, z, yaw); return TRUE; }
@@ -693,8 +712,12 @@ static void TestGrenades(int runs)
             else { Key(K_FIRE, TRUE); Sleep(500); KeyRaw(K_FIRE, FALSE); }
             Sleep(1800);
             char name[64]; snprintf(name, sizeof name, "grenade%d_throw_run%d", g, r); Shot(name);
-            if (hasView) { ExecOk(view); Sleep(1800); snprintf(name, sizeof name, "grenade%d_land_run%d", g, r); Shot(name); }
-            ExecOk("ent_fire smokegrenade_projectile kill"); Sleep(clearWait * 1000);
+            if (hasView) {
+                ExecOk(view); Sleep(Opt(L"grenade_land_ms", 3500));
+                snprintf(name, sizeof name, "grenade%d_land_run%d", g, r); Shot(name);
+                if (strstr(view, "noclip")) ExecOk("noclip 0");
+            }
+            ExecOk("ent_fire smokegrenade_projectile kill;ent_fire smokegrenade_projectile_smoke kill"); Sleep(clearWait * 1000);
         }
     }
     if (!any) Log(L"Test 1: grenades - skipped (no grenade1 spot)");
@@ -1172,6 +1195,8 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
     }
     if (!map[0]) strcpy(map, "map");
     for (char *c = map; *c; c++) if (*c == '/' || *c == '\\' || *c == ' ') *c = '_';
+    snprintf(g_map, sizeof g_map, "%s", map);
+    if (!_stricmp(map, "de_mirage")) Log(L"Map de_mirage: using the built-in Mirage spots (CT spawn, blue wall, T-spawn window smoke).");
     wchar_t key[160]; _snwprintf(key, 160, L"base_%hs", map);
     wchar_t saved[256] = L""; GetPrivateProfileStringW(L"auto", key, L"", saved, 256, g_ini);
     if (saved[0] && swscanf(saved, L"%lf %lf %lf %lf %lf", &g_base[0], &g_base[1], &g_base[2], &g_base[3], &g_base[4]) == 5) {
