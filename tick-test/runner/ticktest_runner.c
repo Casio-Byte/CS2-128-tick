@@ -307,11 +307,12 @@ static int LogRead(char **buf, size_t *len)
     LARGE_INTEGER p; p.QuadPart = g_logpos; SetFilePointerEx(h, p, NULL, FILE_BEGIN);
     *buf = realloc(*buf, *len + (size_t)n + 1);
     DWORD got = 0; ReadFile(h, *buf + *len, (DWORD)n, &got, NULL); CloseHandle(h);
+    for (DWORD i = 0; i < got; i++) if (!(*buf)[*len + i]) (*buf)[*len + i] = ' ';   /* NULs would stop the text search */
     *len += got; (*buf)[*len] = 0; g_logpos += got; return (int)got;
 }
 
 /* ------------------------------------------------------------------ commands through tt_cmd.cfg */
-static int g_mark;
+static int g_mark; static char g_lastMiss[400];
 /* runs console commands and waits until CS2 has run them (echo marker in the log).
    Returns the console output produced (malloc'd, caller frees) or NULL on timeout. */
 static char *Exec(const char *cmds, int timeoutMs)
@@ -330,6 +331,9 @@ static char *Exec(const char *cmds, int timeoutMs)
         if (buf && strstr(buf, mark)) { *strstr(buf, mark) = 0; return buf; }
         Sleep(15);
     }
+    /* keep what arrived, for the diagnostics when CS2 seems not to answer */
+    snprintf(g_lastMiss, sizeof g_lastMiss, "%zu bytes after the key press: %.300s", len, buf ? buf : "");
+    for (char *c = g_lastMiss; *c; c++) if (*c == '\r' || *c == '\n') *c = '|';
     free(buf); return NULL;
 }
 static void ExecOk(const char *cmds)
@@ -1120,6 +1124,7 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
            the way a player would, by typing into the console (needs the developer console enabled) */
         if (front && !answered && NowMs() - t0 > 45000 && NowMs() - lastType > 20000 && typed < 4) {
             Log(L"  CS2 isn't answering the keypad keys - typing  exec ticktest_auto  into its console...");
+            if (g_lastMiss[0]) Log(L"  last try: %hs", g_lastMiss);
             ConsoleType("exec ticktest_auto"); lastType = NowMs(); typed++;
             LogDiag();
         }
