@@ -368,8 +368,9 @@ static double g_base[5]; static BOOL g_hasBase; static char g_map[128];
 static const char *MIRAGE_SPOTS[][2] = {
     /* A site, ground level (Valve's A-site lineup spot): jumps and strafes; the strafe test turns if it is blocked */
     { "jump",           "setpos -879.94 -2264.02 -169;setang 0 31.87 0" },
-    { "strafe",         "setpos -879.94 -2264.02 -169;setang 0 31.87 0" },
-    /* first shot and spray: a plain A-site wall found by FindWall, face on, saved in ticktest_runner.ini */
+    /* flat brick wall below Catwalk, seen from top mid, face on and level: counter-strafe, first shot, spray */
+    { "strafe",         "setpos -218.47 -495.48 -99.82;setang 0 -89.51 0" },
+    { "wall",           "setpos -218.47 -495.48 -99.82;setang 0 -89.51 0" },
     /* T spawn window smoke: Valve's official lineup, corner by the bin, jump-throw */
     { "grenade1",       "setpos 1422.95 -55.97 -167.97;setang -20.41 -168.49 0" },
     { "grenade1_throw", "jump" },
@@ -379,7 +380,7 @@ static const char *MIRAGE_SPOTS[][2] = {
 static char g_wall[256];
 static BOOL AutoSpot(const wchar_t *name, char *out, int cch)
 {
-    if (!wcscmp(name, L"wall") && g_wall[0]) { snprintf(out, cch, "%s", g_wall); return TRUE; }
+    if (_stricmp(g_map, "de_mirage") && !wcscmp(name, L"wall") && g_wall[0]) { snprintf(out, cch, "%s", g_wall); return TRUE; }
     if (!_stricmp(g_map, "de_mirage")) {
         char n[64]; WideCharToMultiByte(CP_UTF8, 0, name, -1, n, sizeof n, NULL, NULL);
         for (size_t i = 0; i < sizeof MIRAGE_SPOTS / sizeof MIRAGE_SPOTS[0]; i++)
@@ -1062,12 +1063,12 @@ static BOOL FindWall(double bx, double by, double bz, WallCand *best)
 }
 static void PrepareWall(void)
 {
+    if (!_stricmp(g_map, "de_mirage")) { Log(L"Wall for shooting: Mirage brick wall below Catwalk (built in)."); return; }
     wchar_t key[160], v[256] = L""; _snwprintf(key, 160, L"wall_%hs", g_map);
     GetPrivateProfileStringW(L"auto", key, L"", v, 256, g_ini);
     if (v[0]) { WideCharToMultiByte(CP_UTF8, 0, v, -1, g_wall, sizeof g_wall, NULL, NULL); Log(L"Wall for shooting: saved spot (%ls).", v); return; }
     double bx = g_base[0], by = g_base[1], bz = g_base[2];
-    if (!_stricmp(g_map, "de_mirage")) { bx = -879.94; by = -2264.02; bz = -169; }      /* A site */
-    else if (!g_hasBase) return;
+    if (!g_hasBase) return;
     WallCand w;
     if (!FindWall(bx, by, bz, &w)) { Log(L"No suitable wall found - first shot and spray use the old spot. Save one with:  .\\ticktest_runner savespot wall"); return; }
     snprintf(g_wall, sizeof g_wall, "setpos %.2f %.2f %.2f;setang 0 %.3f 0", w.x, w.y, w.z, w.yaw);
@@ -1310,7 +1311,7 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
     if (!map[0]) strcpy(map, "map");
     for (char *c = map; *c; c++) if (*c == '/' || *c == '\\' || *c == ' ') *c = '_';
     snprintf(g_map, sizeof g_map, "%s", map);
-    if (!_stricmp(map, "de_mirage")) Log(L"Map de_mirage: A-site spots for jump, strafe, first shot and spray; T-spawn window smoke (jump-throw).");
+    if (!_stricmp(map, "de_mirage")) Log(L"Map de_mirage: jump on A site; counter-strafe, first shot and spray at the brick wall below Catwalk; T-spawn window smoke (jump-throw).");
     wchar_t key[160]; _snwprintf(key, 160, L"base_%hs", map);
     wchar_t saved[256] = L""; GetPrivateProfileStringW(L"auto", key, L"", saved, 256, g_ini);
     if (saved[0] && swscanf(saved, L"%lf %lf %lf %lf %lf", &g_base[0], &g_base[1], &g_base[2], &g_base[3], &g_base[4]) == 5) {
