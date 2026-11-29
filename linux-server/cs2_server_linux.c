@@ -177,10 +177,10 @@ static void WriteModeCfg(const Cfg *c)
     char p[PATHN]; snprintf(p, PATHN, "%s/game/csgo/cfg/cs2launcher_%s.cfg", c->root, MODES[c->mode]);
     const char *body;
     switch (c->mode) {
-    case 0: body = "// CS2 Server Launcher - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
-    case 1: body = "// CS2 Server Launcher - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
-    case 2: body = "// CS2 Server Launcher - practice (MatchZy practice mode; players can also type .prac)\nmatchzy_autostart_mode 2\nmp_autokick 0\n"; break;
-    default: body = "// CS2 Server Launcher - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
+    case 0: body = "// CS2 128-Tick - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
+    case 1: body = "// CS2 128-Tick - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
+    case 2: body = "// CS2 128-Tick - practice (MatchZy practice mode; players can also type .prac)\nmatchzy_autostart_mode 2\nmp_autokick 0\n"; break;
+    default: body = "// CS2 128-Tick - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
                     "mp_autokick 0\nsv_allow_votes 0\nbot_quota 0\nbot_kick\n"; break;
     }
     FILE *f = fopen(p, "wb"); if (f) { fputs(body, f); fclose(f); } else Log("WARNING: cannot write %s (%s)", p, strerror(errno));
@@ -644,7 +644,7 @@ static void CmdConnect(const Cfg *c)
 static void Usage(void)
 {
     printf(
-"cs2-server %s - CS2 dedicated server tool for Linux (LAN / -insecure servers only)\n\n"
+"cs2-server %s - CS2 128-Tick Linux Server (LAN / -insecure servers only)\n\n"
 "Usage: cs2-server [--config FILE] <command> [options]\n\n"
 "Setup\n"
 "  config show | config set <key> <value>   keys: root steamcmd tick mode map port maxplayers\n"

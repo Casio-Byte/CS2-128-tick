@@ -2,7 +2,7 @@
 # Nothing is published: making a GitHub release is a manual step.
 #   release-files   Ubuntu: both Windows exes (MinGW cross compiler) + the Linux binary, packaged
 #                   exactly as the release files (./build.sh package) with SHA256SUMS.txt
-#   windows-native  Windows + MSYS2 UCRT64: builds the exes natively, to check that toolchain too
+#   windows-native  Windows + MSYS2 UCRT64: builds the exes natively with build.sh and build.bat
 #   linux-checks    patch-layer self-test, shellcheck, smoke test of cs2-server
 #   linux-plugins   cs2-server's real plugin install (Metamod, CounterStrikeSharp, MatchZy, Retakes,
 #                   InstaDefuse) into a fake server folder; needs the plugin sites to be up
@@ -46,12 +46,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: msys2/setup-msys2@v2
+        id: msys2
         with:
           msystem: UCRT64
           update: false
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
       - name: Build
         run: CROSS= ./build.sh windows
+      - name: Build with build.bat (cmd, MSYS2 gcc on PATH)
+        shell: cmd
+        run: |
+          set "PATH=${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin;%PATH%"
+          call build.bat
       - name: List the DLLs each exe imports
         run: |
           for f in dist/windows/*.exe; do objdump -p "$f" | grep -E 'DLL Name' | sort -u | sed "s#^#$f: #"; done

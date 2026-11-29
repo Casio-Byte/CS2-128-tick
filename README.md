@@ -30,7 +30,7 @@ Get the files from [Releases](../../releases):
 | `CS2-128-Server-Linux-x86_64.tar.gz` | `cs2-server` (static x86-64 binary), `README.md`, `LICENSE`, `coverage_linux_1420.txt` |
 | `SHA256SUMS.txt` | SHA-256 of the three files above |
 
-Nothing needs installing; each program is a single file with no dependencies (the Linux tool uses `curl`, `tar` and `unzip` for downloads). The `coverage_*.txt` file lists every place the patch changes and every place it deliberately leaves alone, with the reason.
+Nothing needs installing; each program is a single file with no dependencies (the Linux tool uses `curl`, `tar` and `unzip` for downloads). The `coverage_*.txt` file counts what the patch changes by reason and lists every place it deliberately leaves alone, with the reason.
 
 The exes are unsigned and edit game files, so SmartScreen and some antivirus tools may warn about them. You can [build them yourself](#building).
 
@@ -185,7 +185,7 @@ sudo apt install gcc gcc-mingw-w64-x86-64 zip
 When Valve updates CS2, the launchers refuse the new files (64 tick still works) until new tables are made:
 
 1. Get the new files: `engine2.dll`, `server.dll`, `client.dll` from `game\bin\win64` and `game\csgo\bin\win64`. For Linux, get `libengine2.so`, `libserver.so` and `libclient.so` with `DepotDownloader -app 730 -os linux -filelist …` (no need for the whole server).
-2. Run the pipeline: [`tools/windows`](tools/windows/README.md) generates `engine/sites_1420.h` and [`tools/linux`](tools/linux/README.md) generates `engine/sites_linux.h`. The reviewed decisions are in `overrides.json` / `overrides_linux.json` and keyed by address, so each one needs checking again on a new build.
+2. Run the pipeline: [`tools/windows`](tools/windows/README.md) generates `engine/sites_1420.h` and [`tools/linux`](tools/linux/README.md) generates `engine/sites_linux.h`; `coverage.py` in each folder regenerates the list in `docs/`. The reviewed decisions are in `overrides.json` / `overrides_linux.json` and keyed by address, so each one needs checking again on a new build.
 3. Verify: `engine/test_engine.c` + `tools/windows/verify.py`, and `engine/test_linux_tables.c` + `tools/linux/elfverify.py`.
 4. Rebuild and release.
 

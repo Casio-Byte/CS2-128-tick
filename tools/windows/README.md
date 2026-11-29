@@ -12,6 +12,7 @@ Needs Python 3 with `pip install pefile capstone numpy`.
 | 4. Generate the table | `python gen_table.py` | `../../engine/sites_1420.h` |
 | 5. Patch copies with the real engine | `gcc -O2 -o test_engine ../../engine/test_engine.c && ./test_engine .` | `<name>.128.dll`, `<name>.256.dll` |
 | 6. Verify independently | `python verify.py` | must report bad 0 / stray 0 (8 stray bytes in server and client are known unused constant slots) |
+| 7. Coverage list | `python coverage.py` | `../../docs/coverage_windows_1420.txt` |
 
 `overrides.json` holds every decision made by hand, with its reason, keyed by address (`patch` / `skip` per DLL). Addresses change with every CS2 build, so each entry has to be found and checked again on a new build, using its reason and the strings around it.
 

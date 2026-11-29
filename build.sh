@@ -18,15 +18,19 @@ set -euo pipefail
 cd "$(dirname "$0")"
 CROSS="${CROSS-x86_64-w64-mingw32-}"
 WARN="-Wall -Wno-unused-function -Wno-format-truncation"
+# reproducible output: no link timestamps in the exes, fixed file times in the archives
+NOTS="-Wl,--no-insert-timestamp"
+REPO_URL="${REPO_URL:-https://github.com/Casio-Byte/CS2-128-tick}"
+EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 1764374400)}"
 
 build_windows() {
   mkdir -p dist/windows
-  "${CROSS}gcc" -O2 $WARN -municode -mwindows -static \
+  "${CROSS}gcc" -O2 $WARN $NOTS -municode -mwindows -static \
     -o dist/windows/cs2_tick_launcher.exe game-launcher/cs2_tick_launcher.c \
     -lshlwapi -lcomctl32 -lshell32 -lole32
   echo "built dist/windows/cs2_tick_launcher.exe"
   ( cd server-launcher && "${CROSS}windres" server.rc -O coff -o server_res.o )
-  "${CROSS}gcc" -O2 $WARN -municode -mwindows -static -D_WIN32_WINNT=0x0A00 \
+  "${CROSS}gcc" -O2 $WARN $NOTS -municode -mwindows -static -D_WIN32_WINNT=0x0A00 \
     -o dist/windows/cs2_server_launcher.exe server-launcher/cs2_server_launcher.c server-launcher/server_res.o \
     -lshlwapi -lole32 -lshell32 -lcomctl32 -lurlmon -lws2_32 -liphlpapi -lwininet
   rm -f server-launcher/server_res.o
@@ -48,20 +52,32 @@ run_tests() {
   sh -n linux-server/cs2server.sh && echo "cs2server.sh: syntax ok"
 }
 
+# README for a release file: links into the repo become links to GitHub, the coverage list is next to it
+release_readme() { # src.md coverage-file dest.md
+  local dir; dir=$(dirname "$1")
+  sed -e "s#](\.\./docs/$2)#]($2)#g" \
+      -e "s#](\.\./\([^)]*\))#](${REPO_URL}/blob/main/\1)#g" \
+      -e "s#](\([A-Za-z_][^):]*\.md\)\(\#[^)]*\)\{0,1\})#](${REPO_URL}/blob/main/${dir}/\1\2)#g" "$1" > "$3"
+}
+
 # release files: the program, its README, the coverage list and the licence
 package() {
   local out=dist/release st
   rm -rf "$out" dist/stage; mkdir -p "$out"
   st=dist/stage/client;  mkdir -p "$st"
-  cp dist/windows/cs2_tick_launcher.exe game-launcher/README.md LICENSE docs/coverage_windows_1420.txt "$st/"
+  cp dist/windows/cs2_tick_launcher.exe LICENSE docs/coverage_windows_1420.txt "$st/"
+  release_readme game-launcher/README.md coverage_windows_1420.txt "$st/README.md"
   st=dist/stage/server;  mkdir -p "$st"
-  cp dist/windows/cs2_server_launcher.exe server-launcher/README.md LICENSE docs/coverage_windows_1420.txt "$st/"
+  cp dist/windows/cs2_server_launcher.exe LICENSE docs/coverage_windows_1420.txt "$st/"
+  release_readme server-launcher/README.md coverage_windows_1420.txt "$st/README.md"
   st=dist/stage/linux;   mkdir -p "$st"
-  cp dist/linux/cs2-server linux-server/README.md LICENSE docs/coverage_linux_1420.txt "$st/"
+  cp dist/linux/cs2-server LICENSE docs/coverage_linux_1420.txt "$st/"
+  release_readme linux-server/README.md coverage_linux_1420.txt "$st/README.md"
+  find dist/stage -exec touch -h -d "@$EPOCH" {} +
   command -v zip >/dev/null || { echo "zip is not installed" >&2; exit 1; }
-  ( cd dist/stage/client && zip -qX "../../release/CS2-128-Client-Launcher.zip" ./* )
-  ( cd dist/stage/server && zip -qX "../../release/CS2-128-Server-Launcher.zip" ./* )
-  tar --owner=0 --group=0 -czf "$out/CS2-128-Server-Linux-x86_64.tar.gz" -C dist/stage/linux .
+  ( cd dist/stage/client && TZ=UTC zip -qX "../../release/CS2-128-Client-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_tick_launcher.exe )
+  ( cd dist/stage/server && TZ=UTC zip -qX "../../release/CS2-128-Server-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_server_launcher.exe )
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" -cf - -C dist/stage/linux . | gzip -9n > "$out/CS2-128-Server-Linux-x86_64.tar.gz"
   ( cd "$out" && sha256sum CS2-128-* > SHA256SUMS.txt && cat SHA256SUMS.txt )
   rm -rf dist/stage
   echo "release files in $out/"

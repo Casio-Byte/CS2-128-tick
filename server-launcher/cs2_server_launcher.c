@@ -1,6 +1,6 @@
 /*
- * CS2 Server Launcher - dedicated server with 64/128/256 tick, MatchZy, Retakes + InstaDefuse.
- * Same patch engine as the game launcher (../engine).
+ * CS2 128-Tick Server Launcher - dedicated server with 64/128/256 tick, MatchZy, Retakes + InstaDefuse.
+ * Same patch engine as the Client Launcher (../engine).
  *
  * - Install / Update: SteamCMD app 730 (restores 64 tick first; patch is re-applied on Start)
  * - Install plugins: Metamod, CounterStrikeSharp (latest), MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0
@@ -29,7 +29,7 @@
 #include <wchar.h>
 #include "../engine/tp_files.h"
 
-#define APP_TITLE L"CS2 Server Launcher"
+#define APP_TITLE L"CS2 128-Tick Server Launcher"
 #define APP_VER   L"1.0"
 #define WM_APP_LOG  (WM_APP + 1)
 #define WM_APP_DONE (WM_APP + 2)
@@ -316,10 +316,10 @@ static void WriteModeCfg(const Cfg *c)
     WCHAR p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%s\\game\\csgo\\cfg\\cs2launcher_%s.cfg", c->root, MODES[c->mode]);
     const char *body;
     switch (c->mode) {
-    case 0: body = "// CS2 Server Launcher - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
-    case 1: body = "// CS2 Server Launcher - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
-    case 2: body = "// CS2 Server Launcher - practice (MatchZy practice mode; players can also type .prac)\nmatchzy_autostart_mode 2\nmp_autokick 0\n"; break;
-    default: body = "// CS2 Server Launcher - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
+    case 0: body = "// CS2 128-Tick - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
+    case 1: body = "// CS2 128-Tick - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
+    case 2: body = "// CS2 128-Tick - practice (MatchZy practice mode; players can also type .prac)\nmatchzy_autostart_mode 2\nmp_autokick 0\n"; break;
+    default: body = "// CS2 128-Tick - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
                     "mp_autokick 0\nsv_allow_votes 0\nbot_quota 0\nbot_kick\n"; break;
     }
     FILE *f = _wfopen(p, L"wb"); if (f) { fputs(body, f); fclose(f); }
@@ -1505,7 +1505,7 @@ static void OpenBans(void)
 {
     if (GetFileAttributesW(g_bansFile) == INVALID_FILE_ATTRIBUTES) {
         FILE *f = _wfopen(g_bansFile, L"w, ccs=UTF-8");
-        if (f) { fwprintf(f, L"# CS2 Server Launcher bans: steamid64|name|ip   (delete a line to unban)\n"); fclose(f); }
+        if (f) { fwprintf(f, L"# CS2 128-Tick Server Launcher bans: steamid64|name|ip   (delete a line to unban)\n"); fclose(f); }
     }
     ShellExecuteW(g_wnd, L"open", L"notepad.exe", g_bansFile, NULL, SW_SHOWNORMAL);
 }
@@ -1975,8 +1975,8 @@ static DWORD WINAPI InfoThread(LPVOID unused)
     InfoAdd(L"");
     PluginCheck(&c);
     InfoAdd(L"4. Players:");
-    InfoAdd(L"  Players must run CS2 through the 128/256 tick game launcher at %d tick.", rate > 64 ? rate : c.tick);
-    InfoAdd(L"  The game launcher has the same check on its Info tab (patched rate of their DLLs, -insecure).");
+    InfoAdd(L"  Players must run CS2 through the CS2 128-Tick Client Launcher at %d tick.", rate > 64 ? rate : c.tick);
+    InfoAdd(L"  The Client Launcher has the same check on its Info tab (patched rate of their DLLs, -insecure).");
     InfoAdd(L"  The server name carries the rate, e.g. \"%s [%d tick]\", so players can see it in the server browser / scoreboard.", c.name, rate > 64 ? rate : c.tick);
     InfoAdd(L"  A player on a different rate gets prediction errors / rubber-banding: compare both Info tabs.");
     InfoAdd(L"  In game, players check with   cl_ticktiming print   (console): the line FirstInput -> NetSend is");
@@ -2432,7 +2432,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_cCmdE = RO(ID_CCMDE, 10, y, 560); Mk(h, L"BUTTON", L"Copy", WS_TABSTOP, 0, 575, y, 60, 22, ID_CCOPY3); y += 26;
         g_cLinkE = RO(ID_CLINKE, 10, y, 560); Mk(h, L"BUTTON", L"Copy", WS_TABSTOP, 0, 575, y, 60, 22, ID_CCOPY4); y += 36;
         g_cNote = Mk(h, L"STATIC", L"", 0, 0, 10, y, 640, 90, ID_CNOTE);
-        LBL(L"Players launch CS2 with the 128/256 tick game launcher at the same rate. steam:// links open CS2 and join directly.", 10, y + 96, 640);
+        LBL(L"Players launch CS2 with the Client Launcher at the same rate. steam:// links open CS2 and join directly.", 10, y + 96, 640);
 
         /* ---------- page 5: info ---------- */
         g_curPage = 5; y = TOP + 4;

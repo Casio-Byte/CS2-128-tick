@@ -16,6 +16,7 @@ Getting only these three files (no full server download): `DepotDownloader -app 
 | generate `engine/sites_linux.h` | `elfgen.py` | header + `<lib>.pads.json` |
 | patch copies with the real engine | `gcc -O2 -o t ../../engine/test_linux_tables.c && ./t .` | `<lib>.128.so`, `<lib>.256.so` |
 | verify them independently | `elfverify.py` | must end with `ALL OK` |
+| coverage list | `coverage.py` | `../../docs/coverage_linux_1420.txt` |
 
 `overrides_linux.json` holds every reviewed decision with its reason (and the Windows site it
 matches, where there is one). `strict.py`: a 64.0 only counts as `time * rate` when it is a factor,

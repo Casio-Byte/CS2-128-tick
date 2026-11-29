@@ -1,5 +1,5 @@
 /*
- * CS2 128/256-tick Game Launcher (client) - self-contained.
+ * CS2 128-Tick Client Launcher - self-contained.
  * Patch engine: ../engine/tickpatch.h (+ generated sites_1420.h), file side
  * in ../engine/tp_files.h. No external patcher is needed.
  *
@@ -27,7 +27,7 @@
 #include <wchar.h>
 #include "../engine/tp_files.h"
 
-#define APP_TITLE L"CS2 128/256 Tick Launcher"
+#define APP_TITLE L"CS2 128-Tick Client Launcher"
 #define APP_VER   L"1.0"
 
 enum { ID_R128 = 101, ID_R256, ID_LAUNCH, ID_RESTORE, ID_LOG, ID_TAB, ID_INFO, ID_INFOCHECK };
@@ -594,7 +594,7 @@ static DWORD WINAPI InfoThread(LPVOID p)
     }
     InfoAdd(L"");
     InfoAdd(L"3. Server:");
-    InfoAdd(L"  The server must run the same rate. Servers from the CS2 Server Launcher put it in their name,");
+    InfoAdd(L"  The server must run the same rate. Servers from the CS2 128-Tick Server Launcher put it in their name,");
     InfoAdd(L"  e.g. \"My Server [%d tick]\", and show it on their Info tab.", rate > 64 ? rate : chosen);
     InfoAdd(L"  Different rates on client and server = prediction errors / rubber-banding.");
     InfoAdd(L"");

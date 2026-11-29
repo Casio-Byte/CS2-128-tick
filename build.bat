@@ -5,11 +5,11 @@ rem Output: dist\windows\cs2_tick_launcher.exe and cs2_server_launcher.exe
 setlocal
 cd /d "%~dp0"
 if not exist dist\windows mkdir dist\windows
-gcc -O2 -Wall -Wno-unused-function -Wno-format-truncation -municode -mwindows -static -o dist\windows\cs2_tick_launcher.exe game-launcher\cs2_tick_launcher.c -lshlwapi -lcomctl32 -lshell32 -lole32 || goto :err
+gcc -O2 -Wall -Wno-unused-function -Wno-format-truncation -Wl,--no-insert-timestamp -municode -mwindows -static -o dist\windows\cs2_tick_launcher.exe game-launcher\cs2_tick_launcher.c -lshlwapi -lcomctl32 -lshell32 -lole32 || goto :err
 pushd server-launcher
 windres server.rc -O coff -o server_res.o || (popd & goto :err)
 popd
-gcc -O2 -Wall -Wno-unused-function -Wno-format-truncation -municode -mwindows -static -D_WIN32_WINNT=0x0A00 -o dist\windows\cs2_server_launcher.exe server-launcher\cs2_server_launcher.c server-launcher\server_res.o -lshlwapi -lole32 -lshell32 -lcomctl32 -lurlmon -lws2_32 -liphlpapi -lwininet || goto :err
+gcc -O2 -Wall -Wno-unused-function -Wno-format-truncation -Wl,--no-insert-timestamp -municode -mwindows -static -D_WIN32_WINNT=0x0A00 -o dist\windows\cs2_server_launcher.exe server-launcher\cs2_server_launcher.c server-launcher\server_res.o -lshlwapi -lole32 -lshell32 -lcomctl32 -lurlmon -lws2_32 -liphlpapi -lwininet || goto :err
 del server-launcher\server_res.o
 echo built dist\windows\cs2_tick_launcher.exe and dist\windows\cs2_server_launcher.exe
 exit /b 0
