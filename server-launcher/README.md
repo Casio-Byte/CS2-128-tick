@@ -1,0 +1,91 @@
+# CS2 128-Tick Server Launcher 1.0
+
+Windows launcher for a CS2 dedicated server at 64 / 128 / 256 tick. It handles SteamCMD install and updates, the tick patch, MatchZy (competitive / wingman / practice) or Retakes + InstaDefuse, and has tabs for players, matches, admins, connection info and checks.
+
+> [!WARNING]
+> LAN / `-insecure` servers only. Players must use the Client Launcher at the **same** tick rate.
+
+Release file: `CS2-128-Server-Launcher.zip` (`cs2_server_launcher.exe`, this README, `LICENSE`, `coverage_windows_1420.txt`).
+Supported CS2 build: **1.42.0.1 (Nov 23 2026)**. Other builds are refused for 128/256; 64 tick still works.
+
+## First run
+
+1. **Folders.** Pick a server folder (default `C:\CS2Server`) and a SteamCMD folder (default `C:\CS2Server\steamcmd`). An existing `steamcmd.exe` there is used; otherwise SteamCMD is downloaded. Already have the server files? Pick the folder that contains `game` and skip step 2.
+2. **Install / Update** installs or updates the CS2 dedicated server (app 730, anonymous login). A progress bar shows the phase, GB done / total, speed and time left. **Pause** suspends SteamCMD and **Cancel** stops it; running Install / Update again continues from what was already downloaded.
+3. **Install plugins** downloads from the official release pages and adds Metamod to `game\csgo\gameinfo.gi`:
+   - Metamod:Source 2.0 (latest dev build)
+   - CounterStrikeSharp (latest, with runtime)
+   - MatchZy 0.9.3
+   - RetakesPlugin 3.1.2 (with map spawns)
+   - cs2-instadefuse 2.0.0
+4. **Fix firewall** (asks for admin) removes Block rules for `cs2.exe` and allows UDP/TCP 27015.
+5. Pick the **mode** and **tick rate**, then click **Start**. The server opens in its own CS2 window, where you can type console commands.
+
+## Modes
+
+| Mode | Plugins loaded |
+|---|---|
+| Competitive / Wingman | MatchZy |
+| Practice | MatchZy in practice mode (`matchzy_autostart_mode 2`); players can also type `.prac` |
+| Retakes + InstaDefuse | RetakesPlugin + InstaDefuse; the bomb is auto-planted by Retakes |
+
+MatchZy and Retakes are never loaded together. Before every Start, the plugins the mode doesn't use are moved to `addons\counterstrikesharp\plugins\disabled`. Mode settings are written to `game\csgo\cfg\cs2launcher_<mode>.cfg` on every Start.
+
+**Run without plugins** removes Metamod from `gameinfo.gi`, for when a CS2 update breaks CounterStrikeSharp. **Check updates** compares the CS2 build with the latest CounterStrikeSharp release, and the pinned plugin versions with their latest releases.
+
+## Tick
+
+Start patches the server's `engine2.dll`, `server.dll` and `client.dll` to the chosen rate. It also adds `-insecure` and `+sv_fps_max <rate>`, and puts `[128 tick]` in the server name so players can see the rate. Choosing 64 restores the original DLLs, and Install / Update restores 64 tick first.
+
+Originals are backed up to `%LOCALAPPDATA%\CS2-128-tick\backup\`; nothing is stored in the server folder. Restore puts them back exactly (bytes, SHA-256, timestamps, attributes) and deletes the backup.
+
+Patch coverage on 1.42.0.1 is 609 edits:
+- **engine2:** 98 sites plus 1 instruction edit, which silences the `cl_tickpacket_recvmargin_window` spam.
+- **server:** 197 sites.
+- **client:** 301 sites.
+- **Constants:** 4 per DLL.
+
+The patch includes the dedicated-server frame cap, GOTV tick rate and delay, and lag compensation. Every use left alone is listed with its reason in `coverage_windows_1420.txt`.
+
+## Tabs
+
+The launcher talks to the server over RCON on localhost, with an automatic RCON password if you don't set one.
+
+| Tab | What it does |
+|---|---|
+| **Server** | Settings (the map is a dropdown of the maps in `game\csgo\maps`); Install / plugins / firewall / Start / Stop; launcher log |
+| **Players** | Connected players, refreshed every 15 s via `status_json` (falls back to `status`). Kick, Ban, Bans list, open a Steam profile (or double-click), Make admin, Add to Team 1 / Team 2 for the Match tab. **Change map**: dropdown of installed maps (`changelevel`). Bans are kept in `%LOCALAPPDATA%\CS2-128-tick\bans.txt` (`steamid64\|name\|ip`; delete a line to unban), and banned players are kicked whenever they show up |
+| **Match** | Builds a MatchZy match: team names, players as Steam profiles (one per line: profile link, SteamID64, `STEAM_0:x:y` or custom URL name), players per team, Bo1/Bo2/Bo3/Bo5, sides (knife / team 1 CT / team 2 CT). Maps: **Pick the maps in order** (Map 1–5) or **Veto from the ticked map pool**. **Resolve Steam profiles** turns each line into `SteamID64 Name`. **Load match on server** writes `game\csgo\cs2launcher_match.json` and runs `matchzy_loadmatch`. **End match** sends `css_endmatch`. Needs Competitive or Wingman mode with plugins on |
+| **Connect** | Local IP(s), external IP, port, server / RCON password (Show to reveal), ready-to-copy `connect ip:port; password …` commands and `steam://connect` links for LAN and internet players, plus tick rate, mode and LAN/Internet setting. Also logged on every Start |
+| **Info** | **Plugin check**: plugin files on disk (enabled / disabled, which ones the mode needs) and, while running, what actually loaded (`meta list`, `css_plugins list`), with LOADED / NOT LOADED per plugin and plugin errors from `console.log`. **Tick-rate check**: patched rate of the server DLLs, launch settings, and live replies from the server (`sv_fps_max`, the hostname's `[tick]` tag). In game, `cl_ticktiming print` shows **`FirstInput -> NetSend`**: about 14–15 ms at 64 tick, 6–7 ms at 128, about 3 ms at 256 |
+| **Admins** | Add / edit / remove admins by Steam profile with CounterStrikeSharp flags (`@css/root` = everything, `@css/kick`, `@css/ban`, `@css/changemap` …) and optionally as MatchZy admin. Writes `game\csgo\addons\counterstrikesharp\configs\admins.json` and `game\csgo\cfg\MatchZy\admins.json`, and sends `css_reloadadmins` if the server is running (MatchZy reads its list on map change / restart). Groups / immunity entries in an existing `admins.json` are not kept |
+
+## Steam server library
+
+Before every Start (and after Install / Update), the launcher tests `game\bin\win64\steamclient64.dll` in a separate process. It loads the DLL and asks for `SteamClient023`, as CS2 does. If that fails, it logs why, updates SteamCMD and copies SteamCMD's matching `steamclient64.dll` + `tier0_s64.dll` + `vstdlib_s64.dll`, then falls back to the Steam client's copy.
+
+The Steamworks SDK loads the `steamclient64.dll` registered by Steam (`HKCU\Software\Valve\Steam\ActiveProcess\SteamClientDll64`), even when Steam is closed. If that copy is too old, the launcher points the entry at the working server copy for the first 30 s of a start, then puts the original back. If the launcher was closed early, it does this on the next start. The real fix is updating Steam. Without a working library the server stops with `Failed to initialize Steamworks SDK for gameserver. No SteamClient023`.
+
+## Logs and diagnostics
+
+Every Start writes its own log to `%LOCALAPPDATA%\CS2-128-tick\logs\server_<date>_<time>.log` (button: **Open logs**). It contains:
+- **Pre-start checks:** CS2 build, missing files, map file, Metamod line vs Metamod/CSS files, Visual C++ runtime, port in use, `cs2.exe` already running, write access, free space, patch state.
+- **Console output:** the server's `console.log`, as `cs2>` lines.
+- **On an unexpected exit:** the exit code and what it means, CS2's `console.log`, new crash dumps (`.mdmp`), and Windows Application error events for `cs2.exe`.
+
+**Debug window:** tick it and Start. The server then runs in a console that stays open after CS2 exits, so its last message stays on screen. **Crash restart:** the server is restarted after a crash; the launcher gives up after 3 crashes in 3 minutes.
+
+## Files
+
+| | |
+|---|---|
+| Settings (incl. passwords / GSLT; never share or commit) | `%LOCALAPPDATA%\CS2-128-tick\server_launcher.ini` |
+| Launcher log / per-start logs | `%LOCALAPPDATA%\CS2-128-tick\server_launcher.log`, `…\logs\` |
+| Backups of the original DLLs | `%LOCALAPPDATA%\CS2-128-tick\backup\` |
+| Bans | `%LOCALAPPDATA%\CS2-128-tick\bans.txt` |
+
+Plugins are downloaded on your PC from their official release pages; nothing from them is stored in this repository.
+
+## Build
+
+From the repository root: `./build.sh windows` (MinGW-w64 cross compiler) or `build.bat` (MSYS2). `cs2server.ps1` (SteamCMD, plugins, modes) is embedded in the exe as a resource (`server.rc`) and extracted at start. Output: `dist/windows/cs2_server_launcher.exe`.

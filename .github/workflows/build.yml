@@ -1,0 +1,114 @@
+# Builds every program on GitHub's runners and attaches the results to the run as artifacts.
+# Nothing is published: making a GitHub release is a manual step.
+#   release-files   Ubuntu: both Windows exes (MinGW cross compiler) + the Linux binary, packaged
+#                   exactly as the release files (./build.sh package) with SHA256SUMS.txt
+#   windows-native  Windows + MSYS2 UCRT64: builds the exes natively with build.sh and build.bat
+#   linux-checks    patch-layer self-test, shellcheck, smoke test of cs2-server
+#   linux-plugins   cs2-server's real plugin install (Metamod, CounterStrikeSharp, MatchZy, Retakes,
+#                   InstaDefuse) into a fake server folder; needs the plugin sites to be up
+# No Valve files are downloaded, stored or uploaded by any job.
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-files:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install MinGW-w64
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 zip
+      - name: Build, test and package
+        run: ./build.sh package
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-files
+          path: dist/release/
+          if-no-files-found: error
+
+  windows-native:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
+      - name: Build
+        run: CROSS= ./build.sh windows
+      - name: Build with build.bat (cmd, MSYS2 gcc on PATH)
+        shell: cmd
+        run: |
+          set "PATH=${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin;%PATH%"
+          call build.bat
+      - name: List the DLLs each exe imports
+        run: |
+          for f in dist/windows/*.exe; do objdump -p "$f" | grep -E 'DLL Name' | sort -u | sed "s#^#$f: #"; done
+
+  linux-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build (static)
+        run: ./build.sh linux
+      - name: Self-test of the Linux patch layer
+        run: ./build.sh test
+      - name: Lint the helper script
+        run: shellcheck -S warning linux-server/cs2server.sh linux-server/embed.sh
+      - name: Smoke test
+        run: |
+          file dist/linux/cs2-server
+          ./dist/linux/cs2-server version
+          ./dist/linux/cs2-server --config "$RUNNER_TEMP/c.conf" config set tick 128
+          ./dist/linux/cs2-server --config "$RUNNER_TEMP/c.conf" config show
+          ./dist/linux/cs2-server --config "$RUNNER_TEMP/c.conf" systemd
+
+  linux-plugins:
+    needs: linux-checks
+    runs-on: ubuntu-24.04
+    # third-party download sites can be down; this job reports it without blocking the build
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: ./build.sh linux
+      - name: Install the real plugins into a fake server folder
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # GitHub API rate limit only
+        run: |
+          set -eux
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          S="$RUNNER_TEMP/srv"
+          mkdir -p "$S/game/bin/linuxsteamrt64" "$S/game/csgo/bin/linuxsteamrt64" "$S/game/csgo/cfg"
+          : > "$S/game/bin/linuxsteamrt64/cs2"
+          head -c 4096 /dev/urandom > "$S/game/bin/linuxsteamrt64/libengine2.so"
+          printf '"GameInfo"\n{\n\tFileSystem\n\t{\n\t\tSearchPaths\n\t\t{\n\t\t\tGame_LowViolence\tcsgo_lv\n\t\t\tGame\tcsgo\n\t\t}\n\t}\n}\n' > "$S/game/csgo/gameinfo.gi"
+          B=./dist/linux/cs2-server
+          $B config set root "$S"
+          $B plugins
+          P="$S/game/csgo/addons/counterstrikesharp/plugins"
+          ls -la "$P" "$P/disabled"
+          grep -q 'csgo/addons/metamod' "$S/game/csgo/gameinfo.gi"
+          test -d "$S/game/csgo/addons/metamod"
+          find "$P" -maxdepth 2 -name 'MatchZy.dll' | grep -v disabled
+          $B mode retakes
+          find "$P" -maxdepth 2 -name 'RetakesPlugin.dll' | grep -v disabled
+          find "$P/disabled" -maxdepth 2 -name 'MatchZy.dll' | grep -q .
+          $B check
