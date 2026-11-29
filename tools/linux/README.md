@@ -1,8 +1,10 @@
-# tools/v4/elf: Linux (ELF) analysis for the tick patch
+# tools/linux: analysis pipeline for the Linux tables
 
-Same method as the Windows tools one folder up, for the Linux dedicated-server libraries
-(`libengine2.so`, `libserver.so`, `libclient.so`, CS2 1.42.0.1). Valve's files are not in git: run
-the tools in a folder that has them.
+Generates and checks [`engine/sites_linux.h`](../../engine/sites_linux.h) from the Linux dedicated-server libraries (`libengine2.so`, `libserver.so`, `libclient.so`), with the same method as [`tools/windows`](../windows/README.md). Valve's files are not in git: run the tools in a folder that has them.
+
+Needs Python 3 with `pip install pyelftools capstone numpy` (`xcheck.py` and `thirdparty.py win` also need `pefile` and the Windows DLLs with their `.plan.json`, in the folder given by `CS2_WIN_DLLS`).
+
+Getting only these three files (no full server download): `DepotDownloader -app 730 -os linux -filelist files.txt -dir out`, with `files.txt` containing `regex:.*linuxsteamrt64[\\/]lib(engine2|server|client)\.so$`.
 
 | step | tool | output |
 |---|---|---|
@@ -12,7 +14,8 @@ the tools in a folder that has them.
 | review dump of skipped / patched sites with nearby strings | `review.py <lib> skip [why-filter]` | stdout |
 | locate bundled third-party code (WebRTC, libyuv, ...) | `thirdparty.py linux <lib>` | stdout |
 | generate `engine/sites_linux.h` | `elfgen.py` | header + `<lib>.pads.json` |
-| verify copies patched by the real engine (`engine/test_linux_tables.c`) | `elfverify.py` | stdout |
+| patch copies with the real engine | `gcc -O2 -o t ../../engine/test_linux_tables.c && ./t .` | `<lib>.128.so`, `<lib>.256.so` |
+| verify them independently | `elfverify.py` | must end with `ALL OK` |
 
 `overrides_linux.json` holds every reviewed decision with its reason (and the Windows site it
 matches, where there is one). `strict.py`: a 64.0 only counts as `time * rate` when it is a factor,

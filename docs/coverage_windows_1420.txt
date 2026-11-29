@@ -1,9 +1,8 @@
 CS2 1.42.0.1 tick patch coverage - every 1/64 and 64.0 use found in the three DLLs
 
-NOTE (v4.1): engine2.dll 0x422df0-0x487650 is WebRTC audio processing (voice: echo canceller AEC3, noise
-suppression; 64-sample blocks). 9 sites there were patched by the general rules up to v4.0 - incl. 0x42bb46, the
-AEC3 EchoAudibility defaults {256, 64, 128, 10} - and are left alone from v4.1 (listed below). Found while
-building the Linux tables (docs/coverage_linux_1420.txt).
+engine2.dll 0x422df0-0x487650 is WebRTC audio processing (voice: echo canceller AEC3, noise suppression;
+64-sample audio blocks). The 9 sites there that the general rules would pick are left alone (listed below),
+incl. 0x42bb46, the AEC3 EchoAudibility defaults {256, 64, 128, 10}.
 
 === engine2.dll: + 1 raw instruction edit at rva 0x6145b (jmp 0x6149e): the cl_tickpacket_recvmargin_window
     "is too big" warning printed every tick at 128/256; the 256-command clamp right after it is kept.
@@ -167,38 +166,3 @@ building the Linux tables (docs/coverage_linux_1420.txt).
     01703fa4 d_64   addsd    reviewed: libtiff LogL16 decoder (not tick) 
     01703fda d_64   addsd    64.0 without tick context      
     017053fd d_64   movsd    64.0 without tick context
-
-=== Comparison with the v2.4.1/v3 engine (docs/patched_sites.txt), CS2 1.42.0.1
-v4 leaves out b4cc94 (server) / 93bdc9 (client): x and y are both scaled by 64 and truncated - a 2D grid
-lookup, not ticks; 37f001 sits in allocation-size code. The 'aggressive' v2.4.1/v3 sites have no tick
-maths in reach in v4's analysis. Revisit these first if a timing bug shows up at 128/256.
-
-engine2.dll: v2.4.1/v3 103 sites, v4.0 107 sites (v4.1: 98, WebRTC excluded), 101 in both
-   only v2.4.1/v3: 0038a1f6 aggressive [unknown:rate]  v4 leaves it: 64.0 without tick context
-   only v2.4.1/v3: 004794cd aggressive [unknown:rate]  v4 leaves it: 64.0 without tick context
-   only v4:        0011aeef reviewed: HLTV broadcast tps (ticks per second)
-   only v4:        0011ca28 reviewed: HLTV FullFrame tick rate imm
-   only v4:        0013291d reviewed: HLTV SendClientMessages: seconds->ticks
-   only v4:        0020cac4 reviewed: crash info 'update <tickrate>'
-   only v4:        0042bb46 imm in tick function
-   only v4:        00478dfd same function as tick math
-
-server.dll: v2.4.1/v3 194 sites, v4 197 sites, 192 in both
-   only v2.4.1/v3: 00b4cc94 safe       [tick:time_to_ticks_reg]  v4 leaves it: 64.0 without tick context
-   only v2.4.1/v3: 00b625db aggressive [unknown:rate]  v4 leaves it: 64.0 without tick context
-   only v4:        009ff996 reviewed: time*rate -> GameTick+fraction helper
-   only v4:        00eb9a19 reviewed: time*rate -> GameTick+fraction helper
-   only v4:        00ece833 reviewed: time*rate -> GameTick+fraction helper
-   only v4:        00ece940 reviewed: time*rate -> GameTick+fraction helper
-   only v4:        0155890f same function as tick math
-
-client.dll: v2.4.1/v3 303 sites, v4 301 sites, 298 in both
-   only v2.4.1/v3: 0037f001 safe       [tick:time_to_ticks_reg]  v4 leaves it: 64.0 without tick context
-   only v2.4.1/v3: 0084dcf9 aggressive [unknown:rate]  v4 leaves it: 64.0 without tick context
-   only v2.4.1/v3: 0093bdc9 safe       [tick:time_to_ticks_reg]  v4 leaves it: 64.0 without tick context
-   only v2.4.1/v3: 0096d5f6 aggressive [unknown:rate]  v4 leaves it: 64.0 without tick context
-   only v2.4.1/v3: 00bd5deb aggressive [unknown:rate]  v4 leaves it: 64.0 without tick context
-   only v4:        0080cfe6 reviewed: time*rate -> GameTick+fraction helper
-   only v4:        00c85932 reviewed: time*rate -> GameTick+fraction helper
-   only v4:        010d1f78 time2tick
-

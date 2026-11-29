@@ -10,7 +10,7 @@
  *     attributes back, checks the SHA-256 against the known build, then deletes
  *     the backup: the folder is exactly as before, as if nothing happened
  *   - all three DLLs are checked before anything is written
- * Older versions kept <dll>.orig64 / <dll>.tickpatch next to the DLL; those are
+ * The old cs2_128tick.exe patcher kept <dll>.orig64 / <dll>.tickpatch next to the DLL; those are
  * still understood, used for restore and then removed.
  */
 #pragma once
@@ -150,7 +150,7 @@ static void tp_store_clean(const wchar_t *root, int i)
     RemoveDirectoryW(dir);                       /* only succeeds when empty */
 }
 
-/* legacy (older versions): <dll>.orig64 + <dll>.tickpatch ("rate=..\nsha=..") next to the DLL */
+/* legacy (old cs2_128tick.exe patcher): <dll>.orig64 + <dll>.tickpatch ("rate=..\nsha=..") next to the DLL */
 static BOOL tp_legacy_marker(const wchar_t *dll, int *rate, char sha[65])
 {
     wchar_t m[MAX_PATH]; _snwprintf(m, MAX_PATH, L"%s.tickpatch", dll); m[MAX_PATH-1] = 0;

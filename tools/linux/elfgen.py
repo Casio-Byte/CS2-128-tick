@@ -14,7 +14,7 @@ ORIG = {'f_64': struct.pack('<f', 64.0), 'f_inv': struct.pack('<f', 1 / 64)}
 # reviewed raw edits: (vaddr, new bytes, why)
 RAW = {'libengine2.so': [(0x4e1e06, bytes.fromhex('9090'),
                           'raw: cl_tickpacket_recvmargin_window "%s is too big" warning - keep the 256 clamp, skip the message (Windows 0x6145b)')]}
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'engine', 'sites_linux.h')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'engine', 'sites_linux.h')
 NAMES = ('libengine2.so', 'libserver.so', 'libclient.so')
 SYM = {'libengine2.so': 'LIBENGINE2', 'libserver.so': 'LIBSERVER', 'libclient.so': 'LIBCLIENT'}
 

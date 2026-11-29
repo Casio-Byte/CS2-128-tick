@@ -5,7 +5,7 @@
  *
  * LAN / -insecure servers only. Never touches official Valve servers.
  *
- * Build: see ../build_v4.sh (needs cs2server_sh.h generated from cs2server.sh).
+ * Build: ../build.sh linux (generates cs2server_sh.h from cs2server.sh).
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -29,7 +29,7 @@
 #include "../engine/tp_files_posix.h"
 #include "cs2server_sh.h"            /* cs2server_sh[], cs2server_sh_len (xxd -i cs2server.sh) */
 
-#define APP_VER "1.1"
+#define APP_VER "1.0"
 #define PATHN 4096
 
 static const char *MODES[4] = { "competitive", "wingman", "practice", "retakes" };

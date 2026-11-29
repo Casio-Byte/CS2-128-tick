@@ -15,6 +15,11 @@ pfx_password*
 # Linux build output and Valve's Linux libraries
 *.so
 dist/
-linux/cs2server_sh.h
-linux/cs2-server
+linux-server/cs2server_sh.h
+linux-server/cs2-server
 server.conf
+# settings with passwords / GSLT, crash dumps
+launcher_settings.json
+server_launcher.ini
+*.mdmp
+*.dmp

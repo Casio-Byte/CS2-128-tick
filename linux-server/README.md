@@ -1,13 +1,15 @@
-# cs2-server (Linux)
+# CS2 128-Tick Linux Server (`cs2-server`) 1.0
 
-Headless CS2 dedicated server tool for Linux: the Linux counterpart of the Windows server launcher. One static x86-64 binary.
+Command-line tool for a CS2 dedicated server on Linux: the Linux counterpart of the Windows Server Launcher, as one static x86-64 binary. It handles SteamCMD install and updates, the 64 / 128 / 256 tick patch, MatchZy / Retakes + InstaDefuse modes, RCON, players, admins and matches.
 
 > [!WARNING]
-> LAN / `-insecure` servers only. Never anything that touches official Valve or VAC servers. Players must use the game launcher at the same tick rate.
+> LAN / `-insecure` servers only. Never anything that touches official Valve or VAC servers. Players must use the Client Launcher at the **same** tick rate.
+
+Release file: `CS2-128-Server-Linux-x86_64.tar.gz` (`cs2-server`, this README, `LICENSE`, `coverage_linux_1420.txt`).
 
 ## Tick patch on Linux
 
-Supported build: **CS2 1.42.0.1 (Nov 23 2026)**, the same build as the Windows tables. The Linux libraries are clang builds and differ from the Windows DLLs, so they have their own tables ([`../engine/sites_linux.h`](../engine/sites_linux.h)). They were made with the same method ([`../tools/v4/elf`](../tools/v4/elf/README.md)) and cross-checked against the reviewed Windows decisions:
+Supported build: **CS2 1.42.0.1 (Nov 23 2026)**, the same build as the Windows tables. The Linux libraries are clang builds and differ from the Windows DLLs, so they have their own tables ([`../engine/sites_linux.h`](../engine/sites_linux.h)). They were made with the same method ([`../tools/linux`](../tools/linux/README.md)) and cross-checked against the reviewed Windows decisions:
 
 | | patched | left alone |
 |---|---|---|
@@ -26,9 +28,9 @@ Any other build is refused with nothing changed, and `--tick 64` always works. *
 ## Quick start
 
 ```sh
-cs2-server install                     # SteamCMD into ~/steamcmd, server into ~/cs2-server (~35 GB)
-cs2-server plugins                     # Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0
-cs2-server start --tick 64 --mode competitive --map de_mirage --password secret
+./cs2-server install                   # SteamCMD into ~/steamcmd, server into ~/cs2-server (~35 GB)
+./cs2-server plugins                   # Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0
+./cs2-server start --tick 128 --mode competitive --map de_mirage --password secret
 ```
 
 `start` runs in the foreground and the server's console is the terminal, so you type commands there. Use tmux or screen, or `cs2-server systemd` for a service unit. Ctrl+C or `cs2-server stop` (from another shell) stops it and puts the files back at 64 tick. The server is restarted after a crash, and gives up after 3 exits in 3 minutes.
@@ -66,4 +68,4 @@ XDG variables are respected. Restore writes the original bytes back, puts the mo
 
 ## Build
 
-`../build_v4.sh linux` (static, needs gcc). `../build_v4.sh test` runs the self-test of the patch layer against a synthetic table. GitHub Actions builds it on every push (`.github/workflows/build.yml`).
+`../build.sh linux` (static, needs gcc). `../build.sh test` runs the self-test of the patch layer against a synthetic table. GitHub Actions builds it on every push (`.github/workflows/build.yml`).

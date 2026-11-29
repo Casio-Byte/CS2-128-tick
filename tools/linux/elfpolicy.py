@@ -1,6 +1,6 @@
 """ELF version of policy.py + helpers.py: decide which Linux sites to patch.
 
-Same rules as Windows (tools/v4/policy.py), with ELF function regions:
+Same rules as Windows (tools/windows/policy.py), with ELF function regions:
   region = .eh_frame FDE ranges, otherwise code between int3 padding runs (lld pads functions
            with int3 to 16 bytes), so "same function" means the same compiled function.
 Helpers: a 64.0 product that flows into a call of a function converting float->int (or a libm
