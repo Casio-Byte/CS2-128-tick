@@ -197,7 +197,7 @@ static const char *AUTO_CFG =
 static const char *AUTO_OFF_CFG =
     "// ticktest_auto_off.cfg - removes the keypad binds of ticktest_auto.cfg\n"
     "unbind \"KP_MULTIPLY\"\nunbind \"KP_0\"\nunbind \"KP_1\"\nunbind \"KP_2\"\nunbind \"KP_4\"\n"
-    "unbind \"KP_6\"\nunbind \"KP_8\"\nunbind \"KP_5\"\necho \"ticktest keypad binds removed\"\n";
+    "unbind \"KP_6\"\nunbind \"KP_8\"\nunbind \"KP_5\"\nunbind \"KP_9\"\necho \"ticktest keypad binds removed\"\n";
 
 static volatile LONG g_abort;
 static BOOL WINAPI CtrlHandler(DWORD t)
@@ -322,7 +322,9 @@ static char *Exec(const char *cmds, int timeoutMs)
     WideCharToMultiByte(CP_UTF8, 0, wp, -1, path, sizeof path, NULL, NULL);
     int m = ++g_mark; char mark[64]; snprintf(mark, sizeof mark, "TTMARK_%d_%lu", m, GetTickCount());
     FILE *f = _wfopen(wp, L"wb"); if (!f) Die(L"cannot write cfg\\tt_cmd.cfg");
-    fprintf(f, "%s\necho %s\n", cmds, mark); fclose(f);
+    /* CS2 leaves [Console] lines (echo) out of console.log, but logs the "Interpreting bind command" lines:
+       binding a spare key to the marker puts it in the file */
+    fprintf(f, "%s\nbind \"KP_9\" \"%s\"\necho %s\n", cmds, mark, mark); fclose(f);
     LogSync();
     Tap(K_EXEC, 25);
     char *buf = NULL; size_t len = 0; double t0 = NowMs();
@@ -1006,6 +1008,7 @@ static char g_oldCvar[N_AUTO_CVARS][64]; static BOOL g_haveOld[N_AUTO_CVARS], g_
 
 static void ServerSettingsApply(void)
 {
+    if (g_cvarsSet) return;
     for (int i = 0; i < N_AUTO_CVARS; i++) g_haveOld[i] = RconCvar(AUTO_CVARS[i][0], g_oldCvar[i], 64);
     char cmd[4096] = "";
     for (int i = 0; i < N_AUTO_CVARS; i++) { strcat(cmd, AUTO_CVARS[i][0]); strcat(cmd, " "); strcat(cmd, AUTO_CVARS[i][1]); strcat(cmd, ";"); }
@@ -1034,7 +1037,7 @@ static void AutoCleanup(void)
     if (g_client) {
         if (WaitForSingleObject(g_client, 0) == WAIT_TIMEOUT) {
             Log(L"Closing CS2...");
-            if (Cs2Front()) { char *o = Exec("disconnect;quit", 3000); free(o); }
+            if (Cs2Front()) { char *o = Exec("exec ticktest_auto_off;disconnect;quit", 3000); free(o); }
             if (WaitForSingleObject(g_client, 20000) == WAIT_TIMEOUT) TerminateProcess(g_client, 0);
             WaitForSingleObject(g_client, 10000);
         }
@@ -1130,8 +1133,10 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
         }
         if (front) {
             char *o = Exec("getpos", 6000);
-            /* "SV: Cheat command 'getpos' ignored" comes from the server, so we're on it (sv_cheats is turned on next) */
-            if (o) { answered = 1; if (strstr(o, "setpos ") || (strstr(o, "SV:") && strstr(o, "getpos"))) ingame = TRUE; }
+            if (o) {
+                if (!answered) { Log(L"  CS2 answers. Sending the test settings to the server (getpos needs sv_cheats)..."); ServerSettingsApply(); }
+                answered = 1; if (strstr(o, "setpos ")) ingame = TRUE;
+            }
             free(o);
         }
         if (!ingame && NowMs() - lastSay > 15000) {
@@ -1143,7 +1148,7 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
         if (!ingame) Sleep(3000);
     }
     Log(L"In the game.");
-    ServerSettingsApply(); Sleep(3000);
+    Sleep(2000);
     ExecOk("exec ticktest_auto;cl_showpos 1");     /* binds once more, now that sv_cheats is on */
     ExecOk("jointeam 3 1"); Sleep(4000);
     Log(L"On the server as CT.");
