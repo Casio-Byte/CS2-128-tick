@@ -1,0 +1,59 @@
+﻿[05:41:46] ticktest_runner 1.0 - run '128' (client DLLs patched to 128 tick), 3 runs per test
+[05:41:46] Results: results\128_20261129_054146
+[05:41:46] Keep CS2 in front and don't touch mouse or keyboard. Press Pause to abort.
+[05:41:46] Test 0: tick timing (cl_ticktiming print)
+[05:41:46]   tick_firstinput_netsend = 7.00 ms
+[05:41:47]   tick_firstinput_netsend = 6.60 ms
+[05:41:49]   tick_firstinput_netsend = 6.90 ms
+[05:41:51] Test 2: jump height (standing and crouch jump)
+[05:41:53]   jump_standing_height = 57.46 units
+[05:41:55]   jump_standing_height = 57.46 units
+[05:41:58]   jump_standing_height = 57.46 units
+[05:42:00]   jump_standing_height = 57.46 units
+[05:42:03]   jump_standing_height = 57.46 units
+[05:42:06]   jump_crouch_eye_peak = 53.99 units
+[05:42:08]   jump_crouch_eye_peak = 53.95 units
+[05:42:11]   jump_crouch_eye_peak = 53.96 units
+[05:42:14]   jump_crouch_eye_peak = 53.93 units
+[05:42:16]   jump_crouch_eye_peak = 54.01 units
+[05:42:17] Test 3: counter-strafe (hold A 1 s, tap D 80 ms)
+[05:42:19]   strafe_slide_after_stop = 56.45 units
+[05:42:19]   strafe_samples_until_still = 11.00 samples (15 ms)
+[05:42:23]   strafe_slide_after_stop = 60.81 units
+[05:42:23]   strafe_samples_until_still = 14.00 samples (15 ms)
+[05:42:26]   strafe_slide_after_stop = 55.29 units
+[05:42:26]   strafe_samples_until_still = 10.00 samples (15 ms)
+[05:42:29]   strafe_slide_after_stop = 55.33 units
+[05:42:29]   strafe_samples_until_still = 10.00 samples (15 ms)
+[05:42:32]   strafe_slide_after_stop = 56.94 units
+[05:42:32]   strafe_samples_until_still = 11.00 samples (15 ms)
+[05:42:32] Test 1: grenade1 (jump throw)
+[05:42:37]   screenshot grenade1_throw_run1.jpg
+[05:42:41]   screenshot grenade1_land_run1.jpg
+[05:42:49]   screenshot grenade1_throw_run2.jpg
+[05:42:53]   screenshot grenade1_land_run2.jpg
+[05:43:01]   screenshot grenade1_throw_run3.jpg
+[05:43:04]   screenshot grenade1_land_run3.jpg
+[05:43:08] Test 4: first shot after a counter-strafe (10 shots per run)
+[05:43:33]   screenshot firstshot_run1.jpg
+[05:43:33]   impacts cleared; waiting 11 s so any impact boxes left are gone
+[05:44:10]   screenshot firstshot_run2.jpg
+[05:44:10]   impacts cleared; waiting 11 s so any impact boxes left are gone
+[05:44:47]   screenshot firstshot_run3.jpg
+[05:44:47]   impacts cleared; waiting 11 s so any impact boxes left are gone
+[05:44:58] Test 5: AK spray against the wall (impacts: client vs server)
+[05:45:04]   screenshot spray_run1.jpg
+[05:45:05]   impacts cleared; waiting 11 s so any impact boxes left are gone
+[05:45:22]   screenshot spray_run2.jpg
+[05:45:22]   impacts cleared; waiting 11 s so any impact boxes left are gone
+[05:45:39]   screenshot spray_run3.jpg
+[05:45:39]   impacts cleared; waiting 11 s so any impact boxes left are gone
+[05:45:50] Done. Results in results\128_20261129_054146
+[05:45:50] Server: 20 settings put back over RCON.
+[05:45:50] Closing CS2...
+[05:45:52] Restoring your game to 64 tick...
+[05:45:52]   game\bin\win64\engine2.dll: restored 64 tick (SHA-256, timestamps and attributes as before; backup removed)
+[05:45:53]   game\csgo\bin\win64\server.dll: restored 64 tick (SHA-256, timestamps and attributes as before; backup removed)
+[05:45:53]   game\csgo\bin\win64\client.dll: restored 64 tick (SHA-256, timestamps and attributes as before; backup removed)
+[05:45:53] Found a run at 64 tick - making the report.
+[05:45:53] Report: results\report_64_vs_128.html

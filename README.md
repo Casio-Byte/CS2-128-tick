@@ -28,7 +28,8 @@ Get the files from [Releases](../../releases):
 | `CS2-128-Client-Launcher.zip` | `cs2_tick_launcher.exe`, `README.md`, `LICENSE`, `coverage_windows_1420.txt` |
 | `CS2-128-Server-Launcher.zip` | `cs2_server_launcher.exe`, `README.md`, `LICENSE`, `coverage_windows_1420.txt` |
 | `CS2-128-Server-Linux-x86_64.tar.gz` | `cs2-server` (static x86-64 binary), `README.md`, `LICENSE`, `coverage_linux_1420.txt` |
-| `SHA256SUMS.txt` | SHA-256 of the three files above |
+| `CS2-128-Tick-Test-Kit.zip` | [test kit](tick-test/README.md): server and client configs, a results sheet and `ticktest_runner.exe` (automatic runs with screenshots and a comparison report) for comparing 64 vs 128 tick |
+| `SHA256SUMS.txt` | SHA-256 of the files above |
 
 Nothing needs installing; each program is a single file with no dependencies (the Linux tool uses `curl`, `tar` and `unzip` for downloads). The `coverage_*.txt` file counts what the patch changes by reason and lists every place it deliberately leaves alone, with the reason.
 
@@ -82,6 +83,8 @@ Default (64 Tick)
 Patched (128 Tick)
 
 <img width="896" height="313" alt="128" src="https://github.com/user-attachments/assets/e46b3392-6dc5-4488-a637-43c60254b09c" />
+
+To compare how 64 and 128 tick actually play (grenade lineups, jump height, movement, first shot, spraying, peeking), use the [test kit](tick-test/README.md).
 
 If it still shows about 15 ms, the game isn't at 128. Check the **Info** tab of both launchers (or `cs2-server tick`): the game and the server must both be patched to the same rate, and the server must have been started after patching. The server name also gets a `[128 tick]` tag.
 
@@ -161,6 +164,7 @@ The patched file replaces the original with the same timestamps. Restore writes 
 | [`server-launcher/`](server-launcher/) | Server Launcher (Win32, C) and its embedded PowerShell helper `cs2server.ps1` (SteamCMD, plugins, modes) |
 | [`linux-server/`](linux-server/) | `cs2-server` (C) and its embedded shell helper `cs2server.sh` |
 | [`tools/windows/`](tools/windows/README.md), [`tools/linux/`](tools/linux/README.md) | Analysis pipeline that generates and verifies the tables (Python, capstone) |
+| [`tick-test/`](tick-test/README.md) | Test kit: configs, a results sheet and `ticktest_runner` (C, automatic runs with screenshots) for comparing 64 vs 128 tick |
 | [`docs/`](docs/) | Coverage lists: every 1/64 / 64.0 use, patched or left alone, with the reason |
 | `build.sh` / `build.bat` | Build, test and package |
 | [`.github/workflows/build.yml`](.github/workflows/build.yml) | CI |
