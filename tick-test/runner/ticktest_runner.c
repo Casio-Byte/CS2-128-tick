@@ -14,11 +14,18 @@
  *   ticktest_runner savespot <name>       save where you stand (5 s countdown) to ticktest_runner.ini
  *   ticktest_runner run [label] [tests]   run the tests; label defaults to the patched rate (64/128/256)
  *   ticktest_runner compare <A> <B>       HTML report: numbers, side-by-side and difference images
+ *   ticktest_runner auto <ip:port> <rcon password> [--password <server password>] [--rate N] [tests]
+ *       everything from the client: reads the server's rate over RCON, patches only this PC's game to it,
+ *       starts CS2 (-insecure -condebug), connects, binds keys, joins a team, uses the spawn as the test spot,
+ *       sends the test settings to the server over RCON (no server files are written) and puts them back
+ *       afterwards, runs the tests, closes CS2, restores 64 tick and makes the report once two rates exist.
  *
  * Build: see ../../build.sh (x86_64-w64-mingw32-gcc ... -ld3d11 -ldxgi -lole32 -lwindowscodecs -luuid)
  */
 #define COBJMACROS
 #define INITGUID
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <shlwapi.h>
 #include <tlhelp32.h>
@@ -44,7 +51,9 @@ static void Log(const wchar_t *fmt, ...)
     wprintf(L"[%02d:%02d:%02d] %ls\n", t.wHour, t.wMinute, t.wSecond, b); fflush(stdout);
     if (g_log) { fwprintf(g_log, L"[%02d:%02d:%02d] %ls\n", t.wHour, t.wMinute, t.wSecond, b); fflush(g_log); }
 }
-static void Die(const wchar_t *msg) { Log(L"ERROR: %ls", msg); exit(1); }
+static void (*g_cleanup)(void);
+static void RunCleanup(void) { void (*c)(void) = g_cleanup; g_cleanup = NULL; if (c) c(); }
+static void Die(const wchar_t *msg) { Log(L"ERROR: %ls", msg); RunCleanup(); exit(1); }
 
 static BOOL FileExists(const wchar_t *p) { DWORD a = GetFileAttributesW(p); return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY); }
 static double NowMs(void) { static LARGE_INTEGER f; LARGE_INTEGER c; if (!f.QuadPart) QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return c.QuadPart * 1000.0 / f.QuadPart; }
@@ -91,13 +100,19 @@ static BOOL FindCs2(wchar_t *root)
     return FALSE;
 }
 
+static BOOL GetCommandLineOf(DWORD pid, wchar_t *out, DWORD cch);
+/* the game client's cs2.exe (dedicated servers on the same PC are skipped) */
 static DWORD FindCs2Pid(void)
 {
     DWORD found = 0; HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return 0;
     PROCESSENTRY32W pe = { sizeof pe };
-    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
-        if (!_wcsicmp(pe.szExeFile, L"cs2.exe")) { found = pe.th32ProcessID; break; }
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+        if (_wcsicmp(pe.szExeFile, L"cs2.exe")) continue;
+        wchar_t cmd[4096] = L"";
+        if (GetCommandLineOf(pe.th32ProcessID, cmd, 4096)) { _wcslwr(cmd); if (wcsstr(cmd, L"-dedicated")) continue; }
+        found = pe.th32ProcessID; break;
+    }
     CloseHandle(snap); return found;
 }
 
@@ -179,7 +194,7 @@ static volatile LONG g_abort;
 static void CheckAbort(void)
 {
     if (GetAsyncKeyState(VK_PAUSE) & 0x8000) InterlockedExchange(&g_abort, 1);
-    if (g_abort) { Log(L"Aborted (Pause key)."); exit(2); }
+    if (g_abort) { Log(L"Aborted (Pause key)."); InterlockedExchange(&g_abort, 0); RunCleanup(); exit(2); }
 }
 /* never send keys anywhere but CS2: wait until it is in front again */
 static void EnsureFront(void)
@@ -285,10 +300,23 @@ static int ParsePositions(const char *s, Pos *out, int max)
 }
 
 /* ------------------------------------------------------------------ settings (ticktest_runner.ini) */
+/* automatic spots (auto mode): derived from the spawn point; saved spots win */
+static double g_base[5]; static BOOL g_hasBase;
+static BOOL AutoSpot(const wchar_t *name, char *out, int cch)
+{
+    if (!g_hasBase) return FALSE;
+    double x = g_base[0], y = g_base[1], z = g_base[2], yaw = g_base[4];
+    if (!wcscmp(name, L"jump") || !wcscmp(name, L"strafe")) { snprintf(out, cch, "setpos %.3f %.3f %.3f;setang 0 %.3f 0", x, y, z, yaw); return TRUE; }
+    if (!wcscmp(name, L"wall")) { snprintf(out, cch, "setpos %.3f %.3f %.3f;setang 55 %.3f 0", x, y, z, yaw); return TRUE; }   /* floor in front */
+    if (!wcscmp(name, L"grenade1")) { snprintf(out, cch, "setpos %.3f %.3f %.3f;setang -15 %.3f 0", x, y, z, yaw); return TRUE; }
+    if (!wcscmp(name, L"grenade2")) { snprintf(out, cch, "setpos %.3f %.3f %.3f;setang -35 %.3f 0", x, y, z, yaw); return TRUE; }
+    if (!wcscmp(name, L"grenade2_throw")) { snprintf(out, cch, "jump"); return TRUE; }
+    return FALSE;
+}
 static BOOL Spot(const wchar_t *name, char *out, int cch)
 {
     wchar_t w[512] = L""; GetPrivateProfileStringW(L"spots", name, L"", w, 512, g_ini);
-    if (!w[0]) return FALSE;
+    if (!w[0]) return AutoSpot(name, out, cch);
     WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cch, NULL, NULL); return TRUE;
 }
 static int Opt(const wchar_t *k, int def) { return GetPrivateProfileIntW(L"options", k, def, g_ini); }
@@ -599,6 +627,7 @@ static void TestGrenades(int runs)
     if (!any) Log(L"Test 1: grenades - skipped (no grenade1 spot)");
 }
 
+
 /* ------------------------------------------------------------------ commands */
 static void CmdSetup(void)
 {
@@ -646,10 +675,8 @@ static int PatchedRate(void)
     return r;
 }
 
-static void CmdRun(const wchar_t *label, const wchar_t *tests)
+static void RunTests(const wchar_t *label, const wchar_t *tests, int rate, BOOL interactive)
 {
-    Attach(TRUE); WriteDefaultIni();
-    int rate = PatchedRate();
     wchar_t lab[64];
     if (label && label[0]) wcsncpy(lab, label, 63), lab[63] = 0; else _snwprintf(lab, 64, L"%d", rate > 0 ? rate : 0);
     SYSTEMTIME t; GetLocalTime(&t);
@@ -664,8 +691,7 @@ static void CmdRun(const wchar_t *label, const wchar_t *tests)
     Log(L"ticktest_runner %ls - run '%ls' (client DLLs patched to %d tick), %d runs per test", RUNNER_VER, lab, rate, runs);
     Log(L"Results: %ls", g_dir);
     Log(L"Keep CS2 in front and don't touch mouse or keyboard. Press Pause to abort.");
-    Log(L"Starting in 5 s - switch to CS2 now.");
-    Sleep(5000);
+    if (interactive) { Log(L"Starting in 5 s - switch to CS2 now."); Sleep(5000); }
     ExecOk("echo ticktest_runner connected");
     BOOL all = !tests || !tests[0];
 #define WANT(n) (all || wcsstr(tests, n))
@@ -678,7 +704,12 @@ static void CmdRun(const wchar_t *label, const wchar_t *tests)
     ReleaseAll();
     fclose(g_res); g_res = NULL;
     Log(L"Done. Results in %ls", g_dir);
-    Log(L"Compare two runs:  ticktest_runner compare 64 128");
+    if (interactive) Log(L"Compare two runs:  ticktest_runner compare 64 128");
+}
+static void CmdRun(const wchar_t *label, const wchar_t *tests)
+{
+    Attach(TRUE); WriteDefaultIni();
+    RunTests(label, tests, PatchedRate(), TRUE);
 }
 
 /* ---------- compare */
@@ -833,6 +864,226 @@ static void CmdCompare(const wchar_t *A, const wchar_t *B)
     ShellExecuteW(NULL, L"open", out, NULL, NULL, SW_SHOWNORMAL);
 }
 
+/* ------------------------------------------------------------------ auto mode: RCON to the server (no files there) */
+static SOCKET g_rs = INVALID_SOCKET; static int g_rid = 10;
+static int RecvAll(SOCKET s, char *b, int n)
+{
+    while (n > 0) {
+        fd_set fs; FD_ZERO(&fs); FD_SET(s, &fs); struct timeval tv = { 3, 0 };
+        if (select(0, &fs, NULL, NULL, &tv) <= 0) return 0;
+        int r = recv(s, b, n, 0); if (r <= 0) return 0; b += r; n -= r;
+    }
+    return 1;
+}
+static int RconSend(SOCKET s, int id, int type, const char *body)
+{
+    int L = (int)strlen(body), size = 10 + L; char *p = malloc(size + 4); if (!p) return 0;
+    memcpy(p, &size, 4); memcpy(p + 4, &id, 4); memcpy(p + 8, &type, 4); memcpy(p + 12, body, L); p[12 + L] = 0; p[13 + L] = 0;
+    int ok = send(s, p, size + 4, 0) == size + 4; free(p); return ok;
+}
+static int RconRecv(SOCKET s, int *id, int *type, char **body)
+{
+    int size; if (!RecvAll(s, (char *)&size, 4) || size < 10 || size > (1 << 22)) return -1;
+    char *p = malloc(size + 1); if (!p || !RecvAll(s, p, size)) { free(p); return -1; }
+    p[size] = 0; memcpy(id, p, 4); memcpy(type, p + 4, 4); *body = _strdup(p + 8); free(p); return 0;
+}
+static BOOL RconConnect(const char *host, const char *port, const char *pw)
+{
+    WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
+    struct addrinfo hints = { 0 }, *ai = NULL; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, port, &hints, &ai) || !ai) return FALSE;
+    SOCKET s = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+    if (s == INVALID_SOCKET || connect(s, ai->ai_addr, (int)ai->ai_addrlen)) { freeaddrinfo(ai); if (s != INVALID_SOCKET) closesocket(s); return FALSE; }
+    freeaddrinfo(ai);
+    RconSend(s, 1, 3, pw);
+    for (int i = 0; i < 4; i++) {
+        int id, type; char *b;
+        if (RconRecv(s, &id, &type, &b)) break;
+        free(b);
+        if (type == 2) { if (id == -1) { closesocket(s); return FALSE; } g_rs = s; return TRUE; }
+    }
+    closesocket(s); return FALSE;
+}
+static char *Rcon(const char *cmd)
+{
+    if (g_rs == INVALID_SOCKET) return NULL;
+    int id = ++g_rid, end = ++g_rid;
+    if (!RconSend(g_rs, id, 2, cmd) || !RconSend(g_rs, end, 0, "")) return NULL;
+    size_t cap = 4096, len = 0; char *out = calloc(cap, 1);
+    for (;;) {
+        int rid, type; char *b;
+        if (RconRecv(g_rs, &rid, &type, &b)) break;
+        if (rid == end) { free(b); break; }
+        size_t L = strlen(b); if (len + L + 1 > cap) { cap = (len + L + 1) * 2; out = realloc(out, cap); }
+        memcpy(out + len, b, L); len += L; out[len] = 0; free(b);
+    }
+    return out;
+}
+/* value of a cvar from its RCON reply ("name = value ..."); FALSE if unknown */
+static BOOL RconCvar(const char *name, char *val, int cch)
+{
+    char *o = Rcon(name); if (!o) return FALSE;
+    char *e = strchr(o, '='); BOOL ok = FALSE;
+    if (e) {
+        e++; while (*e == ' ' || *e == '"') e++;
+        int n = 0; while (e[n] && e[n] != '"' && e[n] != '\r' && e[n] != '\n' && e[n] != ' ' && n < cch - 1) n++;
+        if (n > 0) { memcpy(val, e, n); val[n] = 0; ok = TRUE; }
+    }
+    free(o); return ok;
+}
+
+/* the test settings, sent over RCON; each one's old value is put back afterwards */
+static const char *AUTO_CVARS[][2] = {
+    { "sv_cheats", "1" }, { "mp_freezetime", "0" }, { "mp_roundtime", "60" }, { "mp_roundtime_defuse", "60" },
+    { "mp_ignore_round_win_conditions", "1" }, { "mp_respawn_on_death_ct", "1" }, { "mp_respawn_on_death_t", "1" },
+    { "mp_buy_anywhere", "1" }, { "mp_buytime", "9999" }, { "mp_maxmoney", "60000" }, { "mp_startmoney", "60000" },
+    { "mp_autokick", "0" }, { "mp_limitteams", "0" }, { "mp_autoteambalance", "0" }, { "sv_infinite_ammo", "1" },
+    { "ammo_grenade_limit_total", "5" }, { "sv_grenade_trajectory_prac_pipreview", "1" },
+    { "sv_grenade_trajectory_prac_trailtime", "8" }, { "sv_showimpacts", "1" }, { "sv_showimpacts_time", "10" },
+};
+#define N_AUTO_CVARS (int)(sizeof AUTO_CVARS / sizeof AUTO_CVARS[0])
+static char g_oldCvar[N_AUTO_CVARS][64]; static BOOL g_haveOld[N_AUTO_CVARS], g_cvarsSet;
+
+static void ServerSettingsApply(void)
+{
+    for (int i = 0; i < N_AUTO_CVARS; i++) g_haveOld[i] = RconCvar(AUTO_CVARS[i][0], g_oldCvar[i], 64);
+    char cmd[4096] = "";
+    for (int i = 0; i < N_AUTO_CVARS; i++) { strcat(cmd, AUTO_CVARS[i][0]); strcat(cmd, " "); strcat(cmd, AUTO_CVARS[i][1]); strcat(cmd, ";"); }
+    strcat(cmd, "mp_warmup_end;bot_kick;mp_restartgame 1");
+    free(Rcon(cmd)); g_cvarsSet = TRUE;
+    Log(L"Server: test settings sent over RCON (%d settings; old values kept to put back).", N_AUTO_CVARS);
+}
+static void ServerSettingsRestore(void)
+{
+    if (!g_cvarsSet || g_rs == INVALID_SOCKET) return;
+    char cmd[4096] = ""; int n = 0, unknown = 0;
+    for (int i = N_AUTO_CVARS - 1; i >= 0; i--) {
+        if (!g_haveOld[i]) { unknown++; continue; }
+        char one[160]; snprintf(one, sizeof one, "%s %s;", AUTO_CVARS[i][0], g_oldCvar[i]); strcat(cmd, one); n++;
+    }
+    free(Rcon(cmd)); g_cvarsSet = FALSE;
+    Log(L"Server: %d settings put back over RCON%ls.", n, unknown ? L" (some values could not be read - restart the server to be sure)" : L"");
+}
+
+/* client side: patch to the server's rate, start CS2, restore afterwards */
+static BOOL g_patched; static HANDLE g_client;
+static void AutoCleanup(void)
+{
+    ReleaseAll();
+    ServerSettingsRestore();
+    if (g_client) {
+        if (WaitForSingleObject(g_client, 0) == WAIT_TIMEOUT) {
+            Log(L"Closing CS2...");
+            if (GetForegroundWindow() == g_wnd) { char *o = Exec("disconnect;quit", 3000); free(o); }
+            if (WaitForSingleObject(g_client, 20000) == WAIT_TIMEOUT) TerminateProcess(g_client, 0);
+            WaitForSingleObject(g_client, 10000);
+        }
+        CloseHandle(g_client); g_client = NULL;
+    }
+    if (g_patched) {
+        Log(L"Restoring your game to 64 tick...");
+        for (int i = 0; i < 20; i++) { if (tp_restore(g_root, Log)) { g_patched = FALSE; break; } Sleep(3000); }
+        if (g_patched) Log(L"Could not restore yet - run the Client Launcher's \"Restore 64 tick now\".");
+    }
+}
+static int ServerRate(void)
+{
+    char *o = Rcon("hostname"); int r = 0;
+    if (o) { char *t = strstr(o, " tick]"); if (t) { char *b = t; while (b > o && b[-1] != '[') b--; r = atoi(b); } free(o); }
+    if (r == 128 || r == 256) return r;
+    char v[64]; if (RconCvar("sv_fps_max", v, 64)) { r = atoi(v); if (r == 128 || r == 256) return r; }
+    return 64;
+}
+static BOOL SteamExe(wchar_t *out)
+{
+    if (RegStr(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamExe", out, MAX_PATH) && FileExists(out)) return TRUE;
+    wchar_t p[MAX_PATH];
+    if (RegStr(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", p, MAX_PATH)) { _snwprintf(out, MAX_PATH, L"%ls\\steam.exe", p); return FileExists(out); }
+    return FALSE;
+}
+
+static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int forceRate, const wchar_t *tests)
+{
+    Attach(FALSE); WriteDefaultIni();
+    char host[256]; snprintf(host, sizeof host, "%s", addr); char *colon = strrchr(host, ':'); const char *port = "27015";
+    if (colon) { *colon = 0; port = colon + 1; }
+    if (FindCs2Pid()) Die(L"CS2 is running. Close it first: auto mode starts CS2 itself with the options it needs.");
+    Log(L"ticktest_runner %ls auto - server %hs:%hs", RUNNER_VER, host, port);
+    if (!RconConnect(host, port, rconpw)) Die(L"could not log in to the server's RCON (address, port or RCON password wrong, or the server is not running).");
+    int rate = forceRate ? forceRate : ServerRate();
+    Log(L"Server runs at %d tick%ls.", rate, forceRate ? L" (from --rate)" : L" (from its name / sv_fps_max)");
+    g_cleanup = AutoCleanup;
+
+    /* this PC's game only: same patch and backups as the Client Launcher */
+    { wchar_t la[MAX_PATH], st[MAX_PATH]; if (GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH)) { _snwprintf(st, MAX_PATH, L"%ls\\CS2-128-tick\\backup", la); tp_set_store(st); } }
+    if (rate > 64) { Log(L"Patching your game to %d tick...", rate); if (!tp_apply(g_root, rate, Log)) Die(L"could not patch your game (see above)."); g_patched = TRUE; }
+    else if (tp_status(g_root, NULL) != 64) { Log(L"Restoring your game to 64 tick..."); tp_restore(g_root, Log); }
+
+    /* keypad binds, read at start through +exec */
+    wchar_t wp[MAX_PATH]; _snwprintf(wp, MAX_PATH, L"%ls\\ticktest_auto.cfg", g_cfgdir);
+    FILE *f = _wfopen(wp, L"wb"); if (!f) Die(L"cannot write to CS2's cfg folder"); fputs(AUTO_CFG, f); fclose(f);
+    _snwprintf(wp, MAX_PATH, L"%ls\\ticktest_auto_off.cfg", g_cfgdir); f = _wfopen(wp, L"wb"); if (f) { fputs(AUTO_OFF_CFG, f); fclose(f); }
+
+    wchar_t steam[MAX_PATH], args[1024];
+    if (!SteamExe(steam)) Die(L"Steam was not found.");
+    _snwprintf(args, 1024, L"-applaunch 730 -insecure -condebug -novid +exec ticktest_auto +connect %hs:%hs%hs%hs",
+               host, port, srvpw && srvpw[0] ? " +password " : "", srvpw && srvpw[0] ? srvpw : "");
+    Log(L"Starting CS2: -insecure -condebug +connect %hs:%hs", host, port);
+    ShellExecuteW(NULL, L"open", steam, args, NULL, SW_SHOWNORMAL);
+
+    /* wait for the game process and its window */
+    double t0 = NowMs();
+    while (!(g_pid = FindCs2Pid())) { CheckAbort(); if (NowMs() - t0 > 180000) Die(L"CS2 did not start within 3 minutes."); Sleep(1000); }
+    g_client = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, g_pid);
+    while (!g_wnd) { FindWin fw = { g_pid, NULL }; EnumWindows(FindGameWin, (LPARAM)&fw); g_wnd = fw.w; CheckAbort(); if (NowMs() - t0 > 240000) Die(L"CS2's window did not appear."); Sleep(1000); }
+    SetForegroundWindow(g_wnd);
+    Log(L"CS2 started - waiting until it is on the server (loading can take a minute). Keep CS2 in front.");
+    Sleep(10000);
+    BOOL ingame = FALSE;
+    while (!ingame) {
+        CheckAbort();
+        if (WaitForSingleObject(g_client, 0) != WAIT_TIMEOUT) Die(L"CS2 closed.");
+        if (NowMs() - t0 > 300000) Die(L"CS2 did not get onto the server within 5 minutes (wrong server password?).");
+        if (GetForegroundWindow() == g_wnd) { char *o = Exec("getpos", 2500); if (o && strstr(o, "setpos ")) ingame = TRUE; free(o); }
+        if (!ingame) Sleep(3000);
+    }
+    ServerSettingsApply(); Sleep(3000);
+    ExecOk("jointeam 3 1"); Sleep(4000);
+    Log(L"On the server as CT.");
+
+    /* test spot: the spawn point, saved per map so every run and rate uses the same one */
+    char map[128] = "map"; { char *o = Rcon("host_map"); if (o) { char *q = strchr(o, '='); if (q) { q++; while (*q == ' ' || *q == '"') q++; sscanf(q, "%127[^\" \r\n]", map); } free(o); } }
+    for (char *c = map; *c; c++) if (*c == '/' || *c == '\\' || *c == ' ') *c = '_';
+    wchar_t key[160]; _snwprintf(key, 160, L"base_%hs", map);
+    wchar_t saved[256] = L""; GetPrivateProfileStringW(L"auto", key, L"", saved, 256, g_ini);
+    if (saved[0] && swscanf(saved, L"%lf %lf %lf %lf %lf", &g_base[0], &g_base[1], &g_base[2], &g_base[3], &g_base[4]) == 5) {
+        g_hasBase = TRUE; Log(L"Test spot for %hs: saved spawn point (%.0f %.0f %.0f).", map, g_base[0], g_base[1], g_base[2]);
+    } else {
+        char *o = Exec("getpos", 3000);
+        if (o) { char *p = strstr(o, "setpos "), *q = p ? strstr(p, "setang ") : NULL;
+            if (p && q && sscanf(p + 7, "%lf %lf %lf", &g_base[0], &g_base[1], &g_base[2]) == 3 && sscanf(q + 7, "%lf %lf", &g_base[3], &g_base[4]) == 2) g_hasBase = TRUE; }
+        free(o);
+        if (!g_hasBase) Die(L"could not read the spawn position.");
+        wchar_t v[256]; _snwprintf(v, 256, L"%.3f %.3f %.3f %.3f %.3f", g_base[0], g_base[1], g_base[2], g_base[3], g_base[4]);
+        WritePrivateProfileStringW(L"auto", key, v, g_ini);
+        Log(L"Test spot for %hs: this spawn point, saved for later runs (%.0f %.0f %.0f).", map, g_base[0], g_base[1], g_base[2]);
+    }
+    wchar_t label[64]; _snwprintf(label, 64, L"%d", rate);
+    RunTests(label, tests, rate, FALSE);
+
+    AutoCleanup(); g_cleanup = NULL;
+    /* report as soon as the other rate exists too */
+    const wchar_t *other[] = { L"64", L"128", L"256" }; wchar_t dir[MAX_PATH];
+    for (int i = 0; i < 3; i++) {
+        if (!wcscmp(other[i], label) || !LatestDir(other[i], dir)) continue;
+        Log(L"Found a run at %ls tick - making the report.", other[i]);
+        if (rate == 64) CmdCompare(label, other[i]); else CmdCompare(other[i], label);
+        return;
+    }
+    Log(L"Next: switch the server to the other rate (Server Launcher) and run the same command again; the report is made then.");
+}
+
+
 static void Usage(void)
 {
     wprintf(L"ticktest_runner %ls - CS2 128-Tick test kit, automatic runs with screenshots (LAN / -insecure only)\n\n"
@@ -841,7 +1092,12 @@ static void Usage(void)
             L"                                         names: jump  strafe  wall  grenade1..9  grenade1_view..\n"
             L"  ticktest_runner run [label] [tests]    run the tests; label defaults to the patched rate\n"
             L"                                         tests (comma list, default all): tick,jump,strafe,grenade,firstshot,spray\n"
-            L"  ticktest_runner compare <A> <B>        HTML report comparing two runs (labels or result folders)\n\n"
+            L"  ticktest_runner compare <A> <B>        HTML report comparing two runs (labels or result folders)\n"
+            L"  ticktest_runner auto <ip:port> <rcon password> [--password <server password>] [--rate N] [tests]\n"
+            L"                                         fully automatic: reads the server's rate over RCON, patches only\n"
+            L"                                         this PC's game to match, starts CS2, connects, sets up the server\n"
+            L"                                         over RCON (nothing written on the server), runs the tests, closes\n"
+            L"                                         CS2, restores 64 tick, and makes the report once two rates exist\n\n"
             L"Needs: CS2 started with -insecure (Client Launcher) and -condebug (Steam launch options), the server\n"
             L"after  exec ticktest, and  exec ticktest_auto  in CS2's console. Press Pause to abort a run.\n", RUNNER_VER);
 }
@@ -865,6 +1121,17 @@ int wmain(int argc, wchar_t **argv)
         }
         CmdRun(label, tests);
     } else if (!_wcsicmp(argv[1], L"compare") && argc >= 4) { Attach(FALSE); CmdCompare(argv[2], argv[3]); }
+    else if (!_wcsicmp(argv[1], L"auto") && argc >= 4) {
+        char addr[256], rpw[256], spw[256] = ""; int rate = 0; const wchar_t *tests = NULL;
+        WideCharToMultiByte(CP_UTF8, 0, argv[2], -1, addr, 256, NULL, NULL);
+        WideCharToMultiByte(CP_UTF8, 0, argv[3], -1, rpw, 256, NULL, NULL);
+        for (int i = 4; i < argc; i++) {
+            if (!_wcsicmp(argv[i], L"--password") && i + 1 < argc) WideCharToMultiByte(CP_UTF8, 0, argv[++i], -1, spw, 256, NULL, NULL);
+            else if (!_wcsicmp(argv[i], L"--rate") && i + 1 < argc) { rate = _wtoi(argv[++i]); if (rate != 64 && rate != 128 && rate != 256) Die(L"--rate must be 64, 128 or 256"); }
+            else tests = argv[i];
+        }
+        CmdAuto(addr, rpw, spw, rate, tests);
+    }
     else Usage();
     ReleaseAll();
     return 0;

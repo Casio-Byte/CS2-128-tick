@@ -38,6 +38,30 @@ A repeatable way to test the differences people usually notice between 64 and 12
 
 It only presses keys while CS2 is the window in front. If you switch away it pauses, and **Pause** on the keyboard stops it. It refuses to run unless CS2 was started with `-insecure`.
 
+### Fully automatic (`auto`): one command per rate
+
+Everything happens from your PC. Nothing is copied to, written on or patched on the server: the server's settings are sent over RCON while the test runs and put back afterwards.
+
+1. Start your server at 64 tick with the Server Launcher (or `cs2-server start --tick 64 --rcon <password>` on Linux), without plugins. Close CS2.
+2. Run:
+   ```
+   ticktest_runner auto 192.168.1.20:27015 <rcon password>
+   ```
+   Add `--password <server password>` if the server has one.
+3. Leave the PC alone until it says **Done**. CS2 comes to the front by itself; if Windows keeps it behind, click on CS2 once.
+4. Restart the server at 128 tick and run the same command again. The report `report_64_vs_128.html` opens when the second run finishes.
+
+What `auto` does, in order:
+1. **Rate:** logs in to RCON and reads the server's rate from its name (`[128 tick]`, set by the Server Launcher and `cs2-server`) or `sv_fps_max`. Use `--rate 128` if you named the server yourself.
+2. **Patch:** patches **your game only** to that rate, with the same patch and backups as the Client Launcher (at 64 it makes sure your game is unpatched).
+3. **Launch:** starts CS2 through Steam with `-insecure -condebug +exec ticktest_auto +connect <server>`.
+4. **Server settings:** once you're in the game, it reads the current value of each setting from `ticktest.cfg` and sends the test values over RCON. It then ends warmup, kicks bots, restarts the round and joins you as CT.
+5. **Spots:** uses your spawn point as the test spot. It is saved per map under `[auto]` in `ticktest_runner.ini`, so every run at every rate uses the same position. Jump and strafe run from that spot, first shot and spray aim at the floor in front of it, and two grenade throws go from it at fixed angles (one of them a jump-throw). Spots you saved with `savespot` take priority.
+6. **Tests:** runs the tests, closes CS2, puts the server settings back over RCON and restores your game to 64 tick.
+7. **Report:** makes the report as soon as runs at two rates exist.
+
+If anything goes wrong or you press **Pause**, it still closes CS2, puts the server settings back and restores your game. `mp_warmup_end`, `bot_kick` and the round restart can't be undone over RCON; restart the server if you want warmup and bots back.
+
 **Setup (once)**
 1. Put `ticktest_runner.exe` in its own folder; results go to `results\` next to it. Run `ticktest_runner setup` in a terminal there. This writes `ticktest_auto.cfg` (and `ticktest_auto_off.cfg` to undo) into CS2's `cfg` folder, plus `ticktest_runner.ini` next to the exe.
 2. Add **`-condebug`** to CS2's launch options in Steam (right-click CS2 → Properties → Launch options). This makes CS2 write the console log the runner reads.

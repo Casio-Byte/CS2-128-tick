@@ -38,7 +38,7 @@ build_windows() {
   echo "built dist/windows/cs2_server_launcher.exe"
   "${CROSS}gcc" -O2 $WARN $NOTS -municode -static \
     -o dist/windows/ticktest_runner.exe tick-test/runner/ticktest_runner.c \
-    -ld3d11 -ldxgi -lole32 -loleaut32 -lwindowscodecs -luuid -lshlwapi -lwinmm
+    -ld3d11 -ldxgi -lole32 -loleaut32 -lwindowscodecs -luuid -lshlwapi -lwinmm -lws2_32
   echo "built dist/windows/ticktest_runner.exe"
 }
 
