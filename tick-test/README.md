@@ -170,3 +170,7 @@ While a few players move and shoot, note the server's CPU in Task Manager (Windo
 - **Scattered numbers →** noise; repeat with more runs or keep the fps steady (cap it with `fps_max`).
 
 Keep the fps above the tick rate the whole time (above 128 for 128 tick, above 256 for 256). Below that, movement and shooting tests show fps problems, not tick differences.
+
+## Example results
+
+[Mirage, 64 vs 128 tick (29 Nov 2026)](results/2026-11-29_mirage/README.md): input-to-send time halves at 128; jump height is the same; the counter-strafe slide differs by under 1 unit.
