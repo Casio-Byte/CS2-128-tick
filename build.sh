@@ -9,6 +9,7 @@
 #                           CS2-128-Client-Launcher.zip
 #                           CS2-128-Server-Launcher.zip
 #                           CS2-128-Server-Linux-x86_64.tar.gz
+#                           CS2-128-Tick-Test-Kit.zip
 #                           SHA256SUMS.txt
 #
 # Windows exes need MinGW-w64: on Linux the cross compiler (apt install gcc-mingw-w64-x86-64);
@@ -73,10 +74,14 @@ package() {
   st=dist/stage/linux;   mkdir -p "$st"
   cp dist/linux/cs2-server LICENSE docs/coverage_linux_1420.txt "$st/"
   release_readme linux-server/README.md coverage_linux_1420.txt "$st/README.md"
+  st=dist/stage/testkit; mkdir -p "$st/cfg"
+  cp tick-test/cfg/ticktest.cfg tick-test/cfg/ticktest_client.cfg "$st/cfg/"; cp tick-test/results-template.csv LICENSE "$st/"
+  release_readme tick-test/README.md none "$st/README.md"
   find dist/stage -exec touch -h -d "@$EPOCH" {} +
   command -v zip >/dev/null || { echo "zip is not installed" >&2; exit 1; }
   ( cd dist/stage/client && TZ=UTC zip -qX "../../release/CS2-128-Client-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_tick_launcher.exe )
   ( cd dist/stage/server && TZ=UTC zip -qX "../../release/CS2-128-Server-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_server_launcher.exe )
+  ( cd dist/stage/testkit && TZ=UTC zip -qX "../../release/CS2-128-Tick-Test-Kit.zip" LICENSE README.md cfg cfg/ticktest.cfg cfg/ticktest_client.cfg results-template.csv )
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" -cf - -C dist/stage/linux . | gzip -9n > "$out/CS2-128-Server-Linux-x86_64.tar.gz"
   ( cd "$out" && sha256sum CS2-128-* > SHA256SUMS.txt && cat SHA256SUMS.txt )
   rm -rf dist/stage

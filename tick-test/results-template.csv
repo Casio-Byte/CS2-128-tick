@@ -1,0 +1,15 @@
+test,measurement,unit,64 tick run 1,64 tick run 2,64 tick run 3,128 tick run 1,128 tick run 2,128 tick run 3,notes
+0 tick check,FirstInput -> NetSend,ms,,,,,,,cl_ticktiming print
+0 tick check,ping (shown by cl_ticktiming / scoreboard),ms,,,,,,,
+1 grenades,smoke 1 landing offset from 64-tick mark,units,0,,,,,,same spot (F7) + same throw
+1 grenades,smoke 2 jump-throw landing offset from 64-tick mark,units,0,,,,,,
+2 jump,standing jump height,units,,,,,,,cl_showpos 2
+2 jump,crouch jump height,units,,,,,,,cl_showpos 2
+2 jump,makes the jump-up spot (yes/no),,,,,,,,
+3 movement,speed after counter-strafe (A then D tap),units/s,,,,,,,cl_showpos speed
+3 movement,bhop: speed after 5 hops,units/s,,,,,,,
+4 first shot,first-shot hits on head-height dot (10 tries),hits,,,,,,,stop with counter-strafe then shoot
+5 spray,AK 30-shot spray: client/server impact gap (largest),units,,,,,,,sv_showimpacts screenshot
+6 peek,shots that registered on a peeking player (10 peeks),hits,,,,,,,2 players
+7 latency,click-to-photon (optional latency tester),ms,,,,,,,
+8 server,server frame time / CPU,ms or %,,,,,,,Task Manager / top
