@@ -366,19 +366,20 @@ static int ParsePositions(const char *s, Pos *out, int max)
 static double g_base[5]; static BOOL g_hasBase; static char g_map[128];
 /* de_mirage: fixed spots, the same at every rate and every run */
 static const char *MIRAGE_SPOTS[][2] = {
-    /* CT spawn: open, flat ground for jumps and strafes */
-    { "jump",           "setpos -1656 -1800 -200;setang 0 -1.46 0" },
-    { "strafe",         "setpos -1656 -1800 -200;setang 0 -1.46 0" },
-    /* CT spawn, aimed at the blank blue wall above the wooden gate (first shot and spray) */
-    { "wall",           "setpos -1656 -1800 -200;setang -24.5 -32.3 0" },
+    /* A site, ground level (Valve's A-site lineup spot): jumps and strafes; the strafe test turns if it is blocked */
+    { "jump",           "setpos -879.94 -2264.02 -169;setang 0 31.87 0" },
+    { "strafe",         "setpos -879.94 -2264.02 -169;setang 0 31.87 0" },
+    /* first shot and spray: a plain A-site wall found by FindWall, face on, saved in ticktest_runner.ini */
     /* T spawn window smoke: Valve's official lineup, corner by the bin, jump-throw */
     { "grenade1",       "setpos 1422.95 -55.97 -167.97;setang -20.41 -168.49 0" },
     { "grenade1_throw", "jump" },
     /* camera above mid looking west at window, to see where the smoke lands (noclip so it stays in the air) */
     { "grenade1_view",  "noclip 1;setpos -300 -650 300;setang 25 180 0" },
 };
+static char g_wall[256];
 static BOOL AutoSpot(const wchar_t *name, char *out, int cch)
 {
+    if (!wcscmp(name, L"wall") && g_wall[0]) { snprintf(out, cch, "%s", g_wall); return TRUE; }
     if (!_stricmp(g_map, "de_mirage")) {
         char n[64]; WideCharToMultiByte(CP_UTF8, 0, name, -1, n, sizeof n, NULL, NULL);
         for (size_t i = 0; i < sizeof MIRAGE_SPOTS / sizeof MIRAGE_SPOTS[0]; i++)
@@ -494,7 +495,18 @@ done:
 }
 
 /* captures CS2's client area to path (JPEG) */
+typedef BOOL (*FrameFn)(const BYTE *bgra, int w, int h, int stride, void *ctx);
+static BOOL Grab(FrameFn fn, void *ctx);
+typedef struct { const wchar_t *path; } JpegCtx;
+static BOOL SaveFrame(const BYTE *b, int w, int h, int stride, void *c) { return SaveJpeg(((JpegCtx *)c)->path, b, w, h, stride, Opt(L"jpeg_quality", 90)); }
 static BOOL Screenshot(const wchar_t *path)
+{
+    JpegCtx jc = { path };
+    if (Grab(SaveFrame, &jc)) return TRUE;
+    Log(L"  screenshot failed (if this keeps happening, set CS2 to windowed or fullscreen windowed)");
+    return FALSE;
+}
+static BOOL Grab(FrameFn fn, void *ctx)
 {
     EnsureFront();
     for (int attempt = 0; attempt < 3; attempt++) {
@@ -525,7 +537,7 @@ static BOOL Screenshot(const wchar_t *path)
                 if (x0 + w > (int)td.Width) w = td.Width - x0;
                 if (y0 + h > (int)td.Height) h = td.Height - y0;
                 if (w > 0 && h > 0)
-                    ok = SaveJpeg(path, (BYTE *)map.pData + (size_t)y0 * map.RowPitch + (size_t)x0 * 4, w, h, map.RowPitch, Opt(L"jpeg_quality", 90));
+                    ok = fn((BYTE *)map.pData + (size_t)y0 * map.RowPitch + (size_t)x0 * 4, w, h, map.RowPitch, ctx);
                 ID3D11DeviceContext_Unmap(g_ctx, (ID3D11Resource *)stg, 0);
             }
             ID3D11Texture2D_Release(stg);
@@ -533,8 +545,25 @@ static BOOL Screenshot(const wchar_t *path)
         ID3D11Texture2D_Release(tex); IDXGIResource_Release(res); IDXGIOutputDuplication_ReleaseFrame(g_dup);
         if (ok) return TRUE;
     }
-    Log(L"  screenshot failed (if this keeps happening, set CS2 to windowed or fullscreen windowed)");
     return FALSE;
+}
+/* how "busy" the middle of the screen is: mean brightness gradient (low = plain surface) and the share of sky-like pixels */
+typedef struct { double busy, sky; } Plain;
+static BOOL PlainFrame(const BYTE *b, int w, int h, int stride, void *c)
+{
+    Plain *pl = c; double sum = 0; long n = 0, sky = 0;
+    int x0 = w * 30 / 100, x1 = w * 70 / 100, y0 = h * 15 / 100, y1 = h * 60 / 100;   /* centre and above: where a spray lands */
+    for (int y = y0; y < y1; y += 2) {
+        const BYTE *r = b + (size_t)y * stride, *rn = b + (size_t)(y + 2) * stride;
+        for (int x = x0; x < x1; x += 2) {
+            const BYTE *p = r + x * 4, *px = r + (x + 2) * 4, *py = rn + x * 4;
+            int L = p[2] * 3 + p[1] * 6 + p[0], Lx = px[2] * 3 + px[1] * 6 + px[0], Ly = py[2] * 3 + py[1] * 6 + py[0];
+            sum += abs(L - Lx) + abs(L - Ly); n++;
+            if (p[0] > 170 && p[0] > p[2] + 40 && p[1] > p[2] && p[0] + p[1] + p[2] > 450) sky++;   /* bright, light blue: open sky (not blue paint) */
+        }
+    }
+    pl->busy = n ? sum / n / 10.0 : 1e9; pl->sky = n ? (double)sky / n : 1;
+    return TRUE;
 }
 
 /* ------------------------------------------------------------------ results */
@@ -960,6 +989,82 @@ static void CmdCompare(const wchar_t *A, const wchar_t *B)
     ShellExecuteW(NULL, L"open", out, NULL, NULL, SW_SHOWNORMAL);
 }
 
+
+/* ------------------------------------------------------------------ wall finder (first shot / spray) */
+/* Walks forward from a spot in 12 directions. Where it runs into something, the way it slides along it gives the
+   surface's direction; the runner then stands WALL_DIST units straight back from it, faces it square on, and checks:
+   walking forward again reaches it after WALL_DIST units with no sideways slide (flat, face on, clear path), and the
+   middle of the screen is plain (few edges, no sky). The plainest wall that passes is saved for every later run. */
+#define WALL_DIST 500.0
+typedef struct { double x, y, z, yaw, busy; } WallCand;
+static int WalkForward(const char *setpos, double yaw, int ms, Pos *p, int max)
+{
+    char cmd[400]; snprintf(cmd, sizeof cmd, "%s;setang 0 %.3f 0", setpos, yaw);
+    GoSpot(cmd, "slot3");
+    Key(K_FWD, TRUE);
+    int n = Sample(p, max, ms, 30, NULL, NULL);
+    KeyRaw(K_FWD, FALSE); Sleep(300);
+    return n;
+}
+static BOOL FindWall(double bx, double by, double bz, WallCand *best)
+{
+    Log(L"Looking for a plain wall to shoot at, face on, %.0f units away (once per map, about 2 minutes)...", WALL_DIST);
+    char base[200]; snprintf(base, sizeof base, "setpos %.2f %.2f %.2f", bx, by, bz);
+    BOOL found = FALSE; best->busy = 1e9;
+    static Pos p[400];
+    for (int d = 0; d < 12; d++) {
+        double yaw = d * 30.0, ux = cos(yaw * M_PI / 180), uy = sin(yaw * M_PI / 180);
+        int n = WalkForward(base, yaw, 3200, p, 400);
+        if (n < 20) continue;
+        /* where forward progress stops */
+        int c = -1;
+        for (int i = 5; i + 4 < n; i++) {
+            double s0 = (p[i].x - p[0].x) * ux + (p[i].y - p[0].y) * uy, s1 = (p[i + 4].x - p[0].x) * ux + (p[i + 4].y - p[0].y) * uy;
+            if (s0 > 30 && s1 - s0 < 1.5) { c = i; break; }
+        }
+        if (c < 0) continue;
+        double dx = p[n - 1].x - p[c].x, dy = p[n - 1].y - p[c].y, dl = sqrt(dx * dx + dy * dy), nx, ny;
+        if (dl < 3) { nx = -ux; ny = -uy; }                       /* hit it square on */
+        else { double tx = dx / dl, ty = dy / dl; nx = -ty; ny = tx; if (nx * ux + ny * uy > 0) { nx = -nx; ny = -ny; } }
+        if (-(nx * ux + ny * uy) < 0.5) continue;                 /* only a glancing contact: probably a corner or an edge */
+        double fyaw = atan2(-ny, -nx) * 180 / M_PI;
+        double sx = p[c].x + nx * WALL_DIST, sy = p[c].y + ny * WALL_DIST;
+        char at[200]; snprintf(at, sizeof at, "setpos %.2f %.2f %.2f", sx, sy, p[c].z + 2);
+        /* check: clear walk of WALL_DIST straight into it, no slide, same floor height */
+        int m = WalkForward(at, fyaw, 3200, p, 400);
+        if (m < 20) continue;
+        double fx = cos(fyaw * M_PI / 180), fy = sin(fyaw * M_PI / 180);
+        double along = (p[m - 1].x - p[0].x) * fx + (p[m - 1].y - p[0].y) * fy;
+        double side = fabs(-(p[m - 1].x - p[0].x) * fy + (p[m - 1].y - p[0].y) * fx);
+        double dz = fabs(p[0].z - p[m - 1].z);
+        if (fabs(along - WALL_DIST) > 40 || side > 4 || dz > 24) {
+            Log(L"  direction %3.0f: surface found, but not a clear flat wall %0.f units back (went %.0f, slid %.0f)", yaw, WALL_DIST, along, side);
+            continue;
+        }
+        /* check: plain surface on screen */
+        char look[300]; snprintf(look, sizeof look, "%s;setang 0 %.3f 0", at, fyaw);
+        GoSpot(look, "slot3"); ExecOk("cl_drawhud 0"); Sleep(400);
+        Plain pl = { 1e9, 1 }; Grab(PlainFrame, &pl); ExecOk("cl_drawhud 1");
+        Log(L"  direction %3.0f: flat wall, face on; plainness %.1f (lower is plainer), sky %.0f%%", yaw, pl.busy, pl.sky * 100);
+        if (pl.sky > 0.05) continue;
+        if (pl.busy < best->busy) { best->x = sx; best->y = sy; best->z = p[0].z + 2; best->yaw = fyaw; best->busy = pl.busy; found = TRUE; }
+    }
+    return found;
+}
+static void PrepareWall(void)
+{
+    wchar_t key[160], v[256] = L""; _snwprintf(key, 160, L"wall_%hs", g_map);
+    GetPrivateProfileStringW(L"auto", key, L"", v, 256, g_ini);
+    if (v[0]) { WideCharToMultiByte(CP_UTF8, 0, v, -1, g_wall, sizeof g_wall, NULL, NULL); Log(L"Wall for shooting: saved spot (%ls).", v); return; }
+    double bx = g_base[0], by = g_base[1], bz = g_base[2];
+    if (!_stricmp(g_map, "de_mirage")) { bx = -879.94; by = -2264.02; bz = -169; }      /* A site */
+    else if (!g_hasBase) return;
+    WallCand w;
+    if (!FindWall(bx, by, bz, &w)) { Log(L"No suitable wall found - first shot and spray use the old spot. Save one with:  .\\ticktest_runner savespot wall"); return; }
+    snprintf(g_wall, sizeof g_wall, "setpos %.2f %.2f %.2f;setang 0 %.3f 0", w.x, w.y, w.z, w.yaw);
+    MultiByteToWideChar(CP_UTF8, 0, g_wall, -1, v, 256); WritePrivateProfileStringW(L"auto", key, v, g_ini);
+    Log(L"Wall for shooting: %ls (saved; delete wall_%hs under [auto] in ticktest_runner.ini to search again).", v, g_map);
+}
 /* ------------------------------------------------------------------ auto mode: RCON to the server (no files there) */
 static SOCKET g_rs = INVALID_SOCKET; static int g_rid = 10;
 static int RecvAll(SOCKET s, char *b, int n)
@@ -1196,7 +1301,7 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
     if (!map[0]) strcpy(map, "map");
     for (char *c = map; *c; c++) if (*c == '/' || *c == '\\' || *c == ' ') *c = '_';
     snprintf(g_map, sizeof g_map, "%s", map);
-    if (!_stricmp(map, "de_mirage")) Log(L"Map de_mirage: using the built-in Mirage spots (CT spawn, blue wall, T-spawn window smoke).");
+    if (!_stricmp(map, "de_mirage")) Log(L"Map de_mirage: A-site spots for jump, strafe, first shot and spray; T-spawn window smoke (jump-throw).");
     wchar_t key[160]; _snwprintf(key, 160, L"base_%hs", map);
     wchar_t saved[256] = L""; GetPrivateProfileStringW(L"auto", key, L"", saved, 256, g_ini);
     if (saved[0] && swscanf(saved, L"%lf %lf %lf %lf %lf", &g_base[0], &g_base[1], &g_base[2], &g_base[3], &g_base[4]) == 5) {
@@ -1211,6 +1316,7 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
         WritePrivateProfileStringW(L"auto", key, v, g_ini);
         Log(L"Test spot for %hs: this spawn point, saved for later runs (%.0f %.0f %.0f).", map, g_base[0], g_base[1], g_base[2]);
     }
+    PrepareWall();
     wchar_t label[64]; _snwprintf(label, 64, L"%d", rate);
     RunTests(label, tests, rate, FALSE);
 
