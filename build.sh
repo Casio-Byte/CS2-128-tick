@@ -2,7 +2,7 @@
 # Build the CS2 128/256 tick tools.
 #
 #   ./build.sh            windows + linux
-#   ./build.sh windows    dist/windows/cs2_tick_launcher.exe, cs2_server_launcher.exe
+#   ./build.sh windows    dist/windows/cs2_tick_launcher.exe, cs2_server_launcher.exe, ticktest_runner.exe
 #   ./build.sh linux      dist/linux/cs2-server   (static x86-64 binary)
 #   ./build.sh test       self-test of the Linux patch layer (no Valve files needed)
 #   ./build.sh package    windows + linux + test, then the release files in dist/release/:
@@ -36,6 +36,10 @@ build_windows() {
     -lshlwapi -lole32 -lshell32 -lcomctl32 -lurlmon -lws2_32 -liphlpapi -lwininet
   rm -f server-launcher/server_res.o
   echo "built dist/windows/cs2_server_launcher.exe"
+  "${CROSS}gcc" -O2 $WARN $NOTS -municode -static \
+    -o dist/windows/ticktest_runner.exe tick-test/runner/ticktest_runner.c \
+    -ld3d11 -ldxgi -lole32 -loleaut32 -lwindowscodecs -luuid -lshlwapi -lwinmm
+  echo "built dist/windows/ticktest_runner.exe"
 }
 
 build_linux() {
@@ -75,13 +79,13 @@ package() {
   cp dist/linux/cs2-server LICENSE docs/coverage_linux_1420.txt "$st/"
   release_readme linux-server/README.md coverage_linux_1420.txt "$st/README.md"
   st=dist/stage/testkit; mkdir -p "$st/cfg"
-  cp tick-test/cfg/ticktest.cfg tick-test/cfg/ticktest_client.cfg "$st/cfg/"; cp tick-test/results-template.csv LICENSE "$st/"
+  cp tick-test/cfg/ticktest.cfg tick-test/cfg/ticktest_client.cfg "$st/cfg/"; cp tick-test/results-template.csv LICENSE dist/windows/ticktest_runner.exe "$st/"
   release_readme tick-test/README.md none "$st/README.md"
   find dist/stage -exec touch -h -d "@$EPOCH" {} +
   command -v zip >/dev/null || { echo "zip is not installed" >&2; exit 1; }
   ( cd dist/stage/client && TZ=UTC zip -qX "../../release/CS2-128-Client-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_tick_launcher.exe )
   ( cd dist/stage/server && TZ=UTC zip -qX "../../release/CS2-128-Server-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_server_launcher.exe )
-  ( cd dist/stage/testkit && TZ=UTC zip -qX "../../release/CS2-128-Tick-Test-Kit.zip" LICENSE README.md cfg cfg/ticktest.cfg cfg/ticktest_client.cfg results-template.csv )
+  ( cd dist/stage/testkit && TZ=UTC zip -qX "../../release/CS2-128-Tick-Test-Kit.zip" LICENSE README.md cfg cfg/ticktest.cfg cfg/ticktest_client.cfg results-template.csv ticktest_runner.exe )
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" -cf - -C dist/stage/linux . | gzip -9n > "$out/CS2-128-Server-Linux-x86_64.tar.gz"
   ( cd "$out" && sha256sum CS2-128-* > SHA256SUMS.txt && cat SHA256SUMS.txt )
   rm -rf dist/stage

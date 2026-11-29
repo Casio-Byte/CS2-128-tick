@@ -1,6 +1,6 @@
 # CS2 128-Tick Test Kit
 
-A repeatable way to test the differences people usually notice between 64 and 128 tick: grenade lineups, jump height, movement, first-shot accuracy, spraying, peeking and latency. You run the same tests on the same server at 64 tick and at 128 (or 256), with the same spot and angle each time, and write the numbers in `results-template.csv`.
+A repeatable way to test the differences people usually notice between 64 and 128 tick, by hand or [automatically with screenshots](#automatic-run-with-screenshots-ticktest_runnerexe): grenade lineups, jump height, movement, first-shot accuracy, spraying, peeking and latency. You run the same tests on the same server at 64 tick and at 128 (or 256), with the same spot and angle each time, and write the numbers in `results-template.csv`.
 
 > [!WARNING]
 > Your own LAN / `-insecure` test server only: the server config turns on `sv_cheats`.
@@ -12,6 +12,7 @@ A repeatable way to test the differences people usually notice between 64 and 12
 | `cfg/ticktest.cfg` | server: `game\csgo\cfg\` (Linux: `game/csgo/cfg/`) | Endless round, respawn, free buying, infinite ammo, grenade trajectory preview and trail, bullet impacts, no bots |
 | `cfg/ticktest_client.cfg` | your game: `<CS2>\game\csgo\cfg\` | Position / speed / jump height on screen (`cl_showpos 2`), fps, and keys: **F5** tick timing, **F6** print your spot, **F7** go back to the saved spot, **F8** rethrow the last grenade |
 | `results-template.csv` | anywhere | One row per measurement, 3 runs at 64 and 3 at 128; opens in Excel / Google Sheets |
+| `ticktest_runner.exe` | any folder | Runs the tests automatically with screenshots and makes a comparison report, see [Automatic run](#automatic-run-with-screenshots-ticktest_runnerexe) |
 
 ## Setup (once)
 
@@ -27,6 +28,47 @@ A repeatable way to test the differences people usually notice between 64 and 12
 6. When the 64-tick runs are done, stop the server, start it again at **128**, relaunch CS2 at 128 with the Client Launcher, and repeat steps 3–4. Your spots stay in your client config.
 
 **Run every test 3 times at each rate.** One-off differences are noise; the same difference in all 3 runs is real.
+
+## Automatic run with screenshots (`ticktest_runner.exe`)
+
+`ticktest_runner.exe` runs tests 0–5 by itself and builds an HTML report comparing two runs. It works like a player at the keyboard, with no hooks into the game:
+- **Key presses:** it presses keypad keys bound by `ticktest_auto.cfg`. One of them runs `exec tt_cmd`, so it can run any console command by writing it to that file.
+- **Readings:** it reads the results back from CS2's console log: `getpos` lines and `cl_ticktiming print`.
+- **Screenshots:** it captures the game window as JPEG files.
+
+It only presses keys while CS2 is the window in front. If you switch away it pauses, and **Pause** on the keyboard stops it. It refuses to run unless CS2 was started with `-insecure`.
+
+**Setup (once)**
+1. Put `ticktest_runner.exe` in its own folder; results go to `results\` next to it. Run `ticktest_runner setup` in a terminal there. This writes `ticktest_auto.cfg` (and `ticktest_auto_off.cfg` to undo) into CS2's `cfg` folder, plus `ticktest_runner.ini` next to the exe.
+2. Add **`-condebug`** to CS2's launch options in Steam (right-click CS2 → Properties → Launch options). This makes CS2 write the console log the runner reads.
+3. Start the server (at 64 first) and run `exec ticktest` there. Start CS2 with the Client Launcher at the same rate and join. In CS2's console run **`exec ticktest_auto`**. This binds the keypad keys (Ins, End, arrows, 5, *); if you use the keypad for buy binds, run `exec ticktest_auto_off` afterwards.
+4. **Save the spots.** For each name, run `ticktest_runner savespot <name>`, switch to CS2 and stand there during the 5-second countdown:
+
+   | Spot | Where |
+   |---|---|
+   | `jump` | flat open ground |
+   | `strafe` | flat ground with room to the left |
+   | `wall` | facing a flat wall about 10 m away |
+   | `grenade1` … `grenade9` | your lineup spots, looking at the aim point |
+   | `grenade1_view` … | where to look at that lineup's landing |
+
+   For a jump-throw lineup, add `grenade1_throw=jump` under `[spots]` in `ticktest_runner.ini`. Other options there: `runs` (default 3), `strafe_tap_ms` (counter-strafe tap, default 80), `grenade_select` (the command that switches to the smoke, default `slot8`), `smoke_clear_wait`.
+
+**Each rate**
+1. Join at the rate you're testing, run `ticktest_runner run`, and switch to CS2 within 5 s. Don't touch the mouse or keyboard until it says Done; a full run takes a few minutes. The run is labelled with the rate your game is patched to (`64`, `128`, `256`), or give a label: `ticktest_runner run 128-lan`. Run single tests with a list, e.g. `ticktest_runner run jump,strafe`.
+2. Switch the server and the Client Launcher to the other rate, re-run `exec ticktest` on the server and `exec ticktest_auto` in CS2, then `ticktest_runner run` again.
+
+**Report:** `ticktest_runner compare 64 128` opens `results\report_64_vs_128.html`. It has a table of every measurement (mean ± spread per rate, the difference, and whether it is a consistent difference), plus each screenshot from both runs side by side with a difference image where they differ.
+
+| Measured automatically | How |
+|---|---|
+| Tick timing | `cl_ticktiming print`, `FirstInput -> NetSend` |
+| Standing jump height, crouch-jump peak | highest `getpos` during the jump |
+| Counter-strafe | distance slid after the stop, and how long until still (`getpos` every 15 ms) |
+| Grenade lineups | screenshots from the throw spot and the landing view, normal or jump-throw |
+| First shot, AK spray | screenshots of the bullet impacts (client and server) on the wall |
+
+Peeking (test 6) needs two people, and latency with a click-to-photon tester (test 7) needs the tester, so those stay manual.
 
 ## The tests
 
