@@ -40,12 +40,14 @@ It only presses keys while CS2 is the window in front. If you switch away it pau
 
 ### Fully automatic (`auto`): one command per rate
 
+Run the commands in PowerShell or Command Prompt, in the folder where `ticktest_runner.exe` is (in File Explorer: **File → Open Windows PowerShell**, or type `powershell` in the address bar). PowerShell needs the `.\` in front; Command Prompt works with or without it.
+
 Everything happens from your PC. Nothing is copied to, written on or patched on the server: the server's settings are sent over RCON while the test runs and put back afterwards.
 
 1. Start your server at 64 tick with the Server Launcher (or `cs2-server start --tick 64 --rcon <password>` on Linux), without plugins. Close CS2.
 2. Run:
    ```
-   ticktest_runner auto 192.168.1.20:27015 <rcon password>
+   .\ticktest_runner auto 192.168.1.20:27015 <rcon password>
    ```
    Add `--password <server password>` if the server has one.
 3. Leave the PC alone until it says **Done**. CS2 comes to the front by itself; if Windows keeps it behind, click on CS2 once.
@@ -63,10 +65,10 @@ What `auto` does, in order:
 If anything goes wrong or you press **Pause**, it still closes CS2, puts the server settings back and restores your game. `mp_warmup_end`, `bot_kick` and the round restart can't be undone over RCON; restart the server if you want warmup and bots back.
 
 **Setup (once)**
-1. Put `ticktest_runner.exe` in its own folder; results go to `results\` next to it. Run `ticktest_runner setup` in a terminal there. This writes `ticktest_auto.cfg` (and `ticktest_auto_off.cfg` to undo) into CS2's `cfg` folder, plus `ticktest_runner.ini` next to the exe.
+1. Put `ticktest_runner.exe` in its own folder; results go to `results\` next to it. Run `.\ticktest_runner setup` in a terminal there. This writes `ticktest_auto.cfg` (and `ticktest_auto_off.cfg` to undo) into CS2's `cfg` folder, plus `ticktest_runner.ini` next to the exe.
 2. Add **`-condebug`** to CS2's launch options in Steam (right-click CS2 → Properties → Launch options). This makes CS2 write the console log the runner reads.
 3. Start the server (at 64 first) and run `exec ticktest` there. Start CS2 with the Client Launcher at the same rate and join. In CS2's console run **`exec ticktest_auto`**. This binds the keypad keys (Ins, End, arrows, 5, *); if you use the keypad for buy binds, run `exec ticktest_auto_off` afterwards.
-4. **Save the spots.** For each name, run `ticktest_runner savespot <name>`, switch to CS2 and stand there during the 5-second countdown:
+4. **Save the spots.** For each name, run `.\ticktest_runner savespot <name>`, switch to CS2 and stand there during the 5-second countdown:
 
    | Spot | Where |
    |---|---|
@@ -79,10 +81,10 @@ If anything goes wrong or you press **Pause**, it still closes CS2, puts the ser
    For a jump-throw lineup, add `grenade1_throw=jump` under `[spots]` in `ticktest_runner.ini`. Other options there: `runs` (default 3), `strafe_tap_ms` (counter-strafe tap, default 80), `grenade_select` (the command that switches to the smoke, default `slot8`), `smoke_clear_wait`.
 
 **Each rate**
-1. Join at the rate you're testing, run `ticktest_runner run`, and switch to CS2 within 5 s. Don't touch the mouse or keyboard until it says Done; a full run takes a few minutes. The run is labelled with the rate your game is patched to (`64`, `128`, `256`), or give a label: `ticktest_runner run 128-lan`. Run single tests with a list, e.g. `ticktest_runner run jump,strafe`.
-2. Switch the server and the Client Launcher to the other rate, re-run `exec ticktest` on the server and `exec ticktest_auto` in CS2, then `ticktest_runner run` again.
+1. Join at the rate you're testing, run `.\ticktest_runner run`, and switch to CS2 within 5 s. Don't touch the mouse or keyboard until it says Done; a full run takes a few minutes. The run is labelled with the rate your game is patched to (`64`, `128`, `256`), or give a label: `.\ticktest_runner run 128-lan`. Run single tests with a list, e.g. `.\ticktest_runner run jump,strafe`.
+2. Switch the server and the Client Launcher to the other rate, re-run `exec ticktest` on the server and `exec ticktest_auto` in CS2, then `.\ticktest_runner run` again.
 
-**Report:** `ticktest_runner compare 64 128` opens `results\report_64_vs_128.html`. It has a table of every measurement (mean ± spread per rate, the difference, and whether it is a consistent difference), plus each screenshot from both runs side by side with a difference image where they differ.
+**Report:** `.\ticktest_runner compare 64 128` opens `results\report_64_vs_128.html`. It has a table of every measurement (mean ± spread per rate, the difference, and whether it is a consistent difference), plus each screenshot from both runs side by side with a difference image where they differ.
 
 | Measured automatically | How |
 |---|---|
