@@ -13,6 +13,7 @@ A repeatable way to test the differences people usually notice between 64 and 12
 | `cfg/ticktest_client.cfg` | your game: `<CS2>\game\csgo\cfg\` | Position / speed / jump height on screen (`cl_showpos 2`), fps, and keys: **F5** tick timing, **F6** print your spot, **F7** go back to the saved spot, **F8** rethrow the last grenade |
 | `results-template.csv` | anywhere | One row per measurement, 3 runs at 64 and 3 at 128; opens in Excel / Google Sheets |
 | `ticktest_runner.exe` | any folder | Runs the tests automatically with screenshots and makes a comparison report, see [Automatic run](#automatic-run-with-screenshots-ticktest_runnerexe) |
+| `ticktest_cleanup.bat` | next to `ticktest_runner.exe` | Tidies up after testing: checks your game is back at 64 tick, and moves the test files in CS2's `cfg` folder, `console.log`, and (if you say so) the results to the Recycle Bin |
 
 ## Setup (once)
 
