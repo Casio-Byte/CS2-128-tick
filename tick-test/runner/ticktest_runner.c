@@ -692,16 +692,24 @@ static void TestStrafe(int runs)
     }
 }
 
+/* bullet holes and the sv_showimpacts boxes, so every run starts on a clean wall */
+static void ClearImpacts(void)
+{
+    ExecOk("r_cleardecals;clear_debug_overlays");
+    Log(L"  impacts cleared; waiting 11 s so any impact boxes left are gone"); Sleep(11000);
+    ExecOk("r_cleardecals;clear_debug_overlays");
+}
 static void TestSpray(int runs)
 {
     char spot[512];
     if (!Spot(L"wall", spot, sizeof spot)) { Log(L"Test 5: spray - skipped (no 'wall' spot)"); return; }
     Log(L"Test 5: AK spray against the wall (impacts: client vs server)");
+    ExecOk("r_cleardecals;clear_debug_overlays");
     for (int r = 1; r <= runs; r++) {
         GoSpot(spot, "give weapon_ak47;slot1"); Sleep(1500);
         Key(K_FIRE, TRUE); Sleep(3100); KeyRaw(K_FIRE, FALSE); Sleep(400);
         char name[64]; snprintf(name, sizeof name, "spray_run%d", r); Shot(name);
-        Log(L"  waiting 11 s for the impacts to fade"); Sleep(11000);
+        ClearImpacts();
     }
 }
 
@@ -711,6 +719,7 @@ static void TestFirstShot(int runs)
     if (!Spot(L"wall", spot, sizeof spot)) { Log(L"Test 4: first shot - skipped (no 'wall' spot)"); return; }
     int tap = Opt(L"strafe_tap_ms", 80);
     Log(L"Test 4: first shot after a counter-strafe (10 shots per run)");
+    ExecOk("r_cleardecals;clear_debug_overlays");
     for (int r = 1; r <= runs; r++) {
         for (int s = 0; s < 10; s++) {
             GoSpot(spot, s == 0 ? "give weapon_ak47;slot1" : "slot1"); if (s == 0) Sleep(1200);
@@ -719,7 +728,7 @@ static void TestFirstShot(int runs)
             Tap(K_FIRE, 30); Sleep(900);
         }
         char name[64]; snprintf(name, sizeof name, "firstshot_run%d", r); Shot(name);
-        Log(L"  waiting 11 s for the impacts to fade"); Sleep(11000);
+        ClearImpacts();
     }
 }
 
