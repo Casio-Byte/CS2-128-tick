@@ -570,7 +570,7 @@ static int Sample(Pos *out, int max, int durMs, int intervalMs, void (*during)(d
     /* marker so we know every getpos has been logged */
     int m = ++g_mark; char mark[64]; snprintf(mark, sizeof mark, "TTMARK_%d_%lu", m, GetTickCount());
     wchar_t wp[MAX_PATH]; _snwprintf(wp, MAX_PATH, L"%ls\\tt_cmd.cfg", g_cfgdir);
-    FILE *f = _wfopen(wp, L"wb"); if (f) { fprintf(f, "echo %s\n", mark); fclose(f); }
+    FILE *f = _wfopen(wp, L"wb"); if (f) { fprintf(f, "bind \"KP_9\" \"%s\"\n", mark); fclose(f); }   /* echo isn't logged */
     Tap(K_EXEC, 25);
     double tw = NowMs();
     while (NowMs() - tw < 4000) { LogRead(&buf, &len); if (buf && strstr(buf, mark)) break; Sleep(15); }
@@ -612,8 +612,14 @@ static void TestStrafe(int runs)
     if (!Spot(L"strafe", spot, sizeof spot)) { Log(L"Test 3: counter-strafe - skipped (no 'strafe' spot)"); return; }
     int tap = Opt(L"strafe_tap_ms", 80);
     Log(L"Test 3: counter-strafe (hold A 1 s, tap D %d ms)", tap);
+    double turn = 0; int blocked = 0;
     for (int r = 1; r <= runs + 2; r++) {
-        GoSpot(spot, "slot3");
+        char sp[600]; snprintf(sp, sizeof sp, "%s", spot);
+        if (turn != 0) {                         /* same spot, turned so there is room to the left */
+            char *a = strstr(sp, "setang "); double pi, ya;
+            if (a && sscanf(a + 7, "%lf %lf", &pi, &ya) == 2) snprintf(a, sp + sizeof sp - a, "setang %.3f %.3f 0", pi, ya + turn);
+        }
+        GoSpot(sp, "slot3");
         Key(K_LEFT, TRUE); Sleep(900);
         Pos a[8]; int na = Sample(a, 8, 100, 50, NULL, NULL);           /* two samples while at full speed */
         /* release left and tap right in one go */
@@ -622,7 +628,12 @@ static void TestStrafe(int runs)
         if (na < 2 || n < 3) { Log(L"  not enough getpos samples"); continue; }
         Pos s0 = a[na - 2], s1 = a[na - 1];
         double dx = s1.x - s0.x, dy = s1.y - s0.y, dl = sqrt(dx * dx + dy * dy);
-        if (dl < 0.01) { Log(L"  did not move - check the strafe spot has room to the left"); continue; }
+        if (dl < 0.01) {
+            if (++blocked >= 4) { Log(L"  did not move in any direction - the movement keys don't reach CS2, or the spot is boxed in"); return; }
+            turn += 90; r--;
+            Log(L"  blocked to the left - turning %.0f degrees and trying again", turn);
+            Sleep(300); continue;
+        }
         double ux = dx / dl, uy = dy / dl;
         Pos f = p[n - 1];
         double slide = (f.x - s1.x) * ux + (f.y - s1.y) * uy;            /* + kept sliding left, - came back right */
@@ -1155,6 +1166,11 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
 
     /* test spot: the spawn point, saved per map so every run and rate uses the same one */
     char map[128] = "map"; { char *o = Rcon("host_map"); if (o) { char *q = strchr(o, '='); if (q) { q++; while (*q == ' ' || *q == '"') q++; sscanf(q, "%127[^\" \r\n]", map); } free(o); } }
+    if (!strcmp(map, "map") || !map[0]) {
+        char *o = Rcon("status");
+        if (o) { char *q = strstr(o, "[1: "); if (q) sscanf(q + 4, "%127[^ |]", map); free(o); }
+    }
+    if (!map[0]) strcpy(map, "map");
     for (char *c = map; *c; c++) if (*c == '/' || *c == '\\' || *c == ' ') *c = '_';
     wchar_t key[160]; _snwprintf(key, 160, L"base_%hs", map);
     wchar_t saved[256] = L""; GetPrivateProfileStringW(L"auto", key, L"", saved, 256, g_ini);
