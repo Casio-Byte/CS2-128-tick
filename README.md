@@ -73,6 +73,13 @@ CS2 has a console command that shows the real timing of your connection:
 ```
 cl_ticktiming print
 ```
+Default (64 Tick)
+
+<img width="891" height="323" alt="64" src="https://github.com/user-attachments/assets/3534a37d-98ed-4524-a848-cf618a9ebcbd" />
+
+Patched (128 Tick)
+
+<img width="896" height="313" alt="128" src="https://github.com/user-attachments/assets/e46b3392-6dc5-4488-a637-43c60254b09c" />
 
 1. Enable the console, if you haven't already: **Settings → Game → Enable Developer Console (~) → Yes**.
 2. Join your patched server, open the console with **`~`** and run `cl_ticktiming print`.
@@ -94,7 +101,7 @@ If it still shows about 15 ms, the game isn't at 128. Check that both the game a
 
 ## Usage
 
-1. Download `cs2_128tick.exe` from [Releases](../../releases). It doesn't need installing and has no dependencies.
+1. Download `CS2-128-Client-Launcher.zip` from [Releases](../../releases). It doesn't need installing and has no dependencies.
 2. Close CS2 and your server.
 3. Run it. It finds CS2 through Steam. If it doesn't, use **Find file…** and pick `engine2.dll`, use **Browse folder…**, or paste the path, e.g.
    `C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive`
