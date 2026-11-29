@@ -197,7 +197,7 @@ static const char *AUTO_CFG =
 static const char *AUTO_OFF_CFG =
     "// ticktest_auto_off.cfg - removes the keypad binds of ticktest_auto.cfg\n"
     "unbind \"KP_MULTIPLY\"\nunbind \"KP_0\"\nunbind \"KP_1\"\nunbind \"KP_2\"\nunbind \"KP_4\"\n"
-    "unbind \"KP_6\"\nunbind \"KP_8\"\nunbind \"KP_5\"\nunbind \"KP_9\"\necho \"ticktest keypad binds removed\"\n";
+    "unbind \"KP_6\"\nunbind \"KP_8\"\nunbind \"KP_5\"\nunbind \"KP_9\"\nr_csgo_render_decals 1\nr_drawdecals 1\necho \"ticktest keypad binds removed\"\n";
 
 static volatile LONG g_abort;
 static BOOL WINAPI CtrlHandler(DWORD t)
@@ -693,25 +693,29 @@ static void TestStrafe(int runs)
     }
 }
 
-/* bullet holes and the sv_showimpacts boxes, so every run starts on a clean wall */
+/* CS2 has no r_cleardecals: bullet holes are switched off while shooting (cheat cvars, sv_cheats is on) and the
+   sv_showimpacts boxes are left to fade, so every screenshot shows only its own run's impacts */
+#define DECALS_OFF "r_csgo_render_decals 0;r_drawdecals 0;cl_removedecals;clear_debug_overlays"
+#define DECALS_ON  "r_csgo_render_decals 1;r_drawdecals 1"
 static void ClearImpacts(void)
 {
-    ExecOk("r_cleardecals;clear_debug_overlays");
+    ExecOk("cl_removedecals;clear_debug_overlays");
     Log(L"  impacts cleared; waiting 11 s so any impact boxes left are gone"); Sleep(11000);
-    ExecOk("r_cleardecals;clear_debug_overlays");
+    ExecOk("cl_removedecals;clear_debug_overlays");
 }
 static void TestSpray(int runs)
 {
     char spot[512];
     if (!Spot(L"wall", spot, sizeof spot)) { Log(L"Test 5: spray - skipped (no 'wall' spot)"); return; }
     Log(L"Test 5: AK spray against the wall (impacts: client vs server)");
-    ExecOk("r_cleardecals;clear_debug_overlays");
+    ExecOk(DECALS_OFF);
     for (int r = 1; r <= runs; r++) {
         GoSpot(spot, "give weapon_ak47;slot1"); Sleep(1500);
         Key(K_FIRE, TRUE); Sleep(3100); KeyRaw(K_FIRE, FALSE); Sleep(400);
         char name[64]; snprintf(name, sizeof name, "spray_run%d", r); Shot(name);
         ClearImpacts();
     }
+    ExecOk(DECALS_ON);
 }
 
 static void TestFirstShot(int runs)
@@ -720,7 +724,7 @@ static void TestFirstShot(int runs)
     if (!Spot(L"wall", spot, sizeof spot)) { Log(L"Test 4: first shot - skipped (no 'wall' spot)"); return; }
     int tap = Opt(L"strafe_tap_ms", 80);
     Log(L"Test 4: first shot after a counter-strafe (10 shots per run)");
-    ExecOk("r_cleardecals;clear_debug_overlays");
+    ExecOk(DECALS_OFF);
     for (int r = 1; r <= runs; r++) {
         for (int s = 0; s < 10; s++) {
             GoSpot(spot, s == 0 ? "give weapon_ak47;slot1" : "slot1"); if (s == 0) Sleep(1200);
@@ -731,6 +735,7 @@ static void TestFirstShot(int runs)
         char name[64]; snprintf(name, sizeof name, "firstshot_run%d", r); Shot(name);
         ClearImpacts();
     }
+    ExecOk(DECALS_ON);
 }
 
 static void TestGrenades(int runs)
