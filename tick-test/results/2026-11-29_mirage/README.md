@@ -7,6 +7,8 @@ Two complete runs with `ticktest_runner auto`, CS2 1.42.0.1, own LAN server (`-i
 | Run 1 | 04:46 | 04:51 | [run1/report_64_vs_128.html](run1/report_64_vs_128.html) |
 | Run 2 | 05:36 | 05:41 | [run2/report_64_vs_128.html](run2/report_64_vs_128.html) |
 
+**Video of the test:** [youtu.be/dlWceVU0ROQ](https://youtu.be/dlWceVU0ROQ)
+
 The HTML reports show every screenshot with its difference image; download the folder to open them (GitHub shows HTML as source).
 
 ## Numbers
