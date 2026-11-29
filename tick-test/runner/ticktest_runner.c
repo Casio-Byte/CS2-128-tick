@@ -141,6 +141,16 @@ static BOOL CALLBACK FindGameWin(HWND w, LPARAM l)
     f->w = w; return FALSE;
 }
 static HWND g_wnd; static DWORD g_pid;
+/* TRUE if a window of the CS2 process is in front; follows CS2 when it replaces its window while loading */
+static BOOL Cs2Front(void)
+{
+    HWND f = GetForegroundWindow(); DWORD pid = 0;
+    if (!f) return FALSE;
+    GetWindowThreadProcessId(f, &pid);
+    if (!g_pid || pid != g_pid) return FALSE;
+    if (f != g_wnd) { RECT r; GetWindowRect(f, &r); if (r.right - r.left < 320) return FALSE; g_wnd = f; }
+    return TRUE;
+}
 
 /* finds CS2, checks -insecure / -condebug, sets paths */
 static void Attach(BOOL needGame)
@@ -200,9 +210,9 @@ static void CheckAbort(void)
 static void EnsureFront(void)
 {
     double t0 = NowMs(); BOOL said = FALSE;
-    while (GetForegroundWindow() != g_wnd) {
+    while (!Cs2Front()) {
         CheckAbort();
-        if (!IsWindow(g_wnd)) Die(L"CS2's window is gone.");
+        if (!IsWindow(g_wnd) && !FindCs2Pid()) Die(L"CS2's window is gone.");
         if (!said) { Log(L"Waiting for CS2 to be the window in front (click into the game)..."); said = TRUE; }
         if (NowMs() - t0 > 120000) Die(L"CS2 was not brought to the front within 2 minutes.");
         Sleep(200);
@@ -974,7 +984,7 @@ static void AutoCleanup(void)
     if (g_client) {
         if (WaitForSingleObject(g_client, 0) == WAIT_TIMEOUT) {
             Log(L"Closing CS2...");
-            if (GetForegroundWindow() == g_wnd) { char *o = Exec("disconnect;quit", 3000); free(o); }
+            if (Cs2Front()) { char *o = Exec("disconnect;quit", 3000); free(o); }
             if (WaitForSingleObject(g_client, 20000) == WAIT_TIMEOUT) TerminateProcess(g_client, 0);
             WaitForSingleObject(g_client, 10000);
         }
@@ -1039,14 +1049,30 @@ static void CmdAuto(const char *addr, const char *rconpw, const char *srvpw, int
     SetForegroundWindow(g_wnd);
     Log(L"CS2 started - waiting until it is on the server (loading can take a minute). Keep CS2 in front.");
     Sleep(10000);
-    BOOL ingame = FALSE;
+    BOOL ingame = FALSE; double lastSay = 0; int answered = 0;
     while (!ingame) {
         CheckAbort();
         if (WaitForSingleObject(g_client, 0) != WAIT_TIMEOUT) Die(L"CS2 closed.");
-        if (NowMs() - t0 > 300000) Die(L"CS2 did not get onto the server within 5 minutes (wrong server password?).");
-        if (GetForegroundWindow() == g_wnd) { char *o = Exec("getpos", 2500); if (o && strstr(o, "setpos ")) ingame = TRUE; free(o); }
+        if (NowMs() - t0 > 300000) {
+            if (!answered) Die(L"CS2 never answered the runner's keypad keys. In CS2's console run  exec ticktest_auto  - if it\n"
+                               L"         says the file is missing, run  .\\ticktest_runner setup  first. Then try again.");
+            Die(L"CS2 did not get onto the server within 5 minutes (wrong server password?).");
+        }
+        BOOL front = Cs2Front();
+        if (front) {
+            char *o = Exec("getpos", 2500);
+            if (o) { answered = 1; if (strstr(o, "setpos ")) ingame = TRUE; }
+            free(o);
+        }
+        if (!ingame && NowMs() - lastSay > 15000) {
+            lastSay = NowMs();
+            if (!front) Log(L"  waiting: CS2 is not the window in front - click into CS2.");
+            else if (!answered) Log(L"  waiting: no answer from CS2 yet (still loading, or a menu is open - close it with Esc).");
+            else Log(L"  waiting: CS2 answers but you're not in the game yet (if the team selection is open, pick any team).");
+        }
         if (!ingame) Sleep(3000);
     }
+    Log(L"In the game.");
     ServerSettingsApply(); Sleep(3000);
     ExecOk("jointeam 3 1"); Sleep(4000);
     Log(L"On the server as CT.");
