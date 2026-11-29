@@ -1,0 +1,38 @@
+label	128
+patched_rate	128
+runner	1.0
+metric	tick_firstinput_netsend	7.000	ms
+metric	tick_firstinput_netsend	7.100	ms
+metric	tick_firstinput_netsend	7.500	ms
+metric	jump_standing_height	57.459	units
+metric	jump_standing_height	57.459	units
+metric	jump_standing_height	57.455	units
+metric	jump_standing_height	57.459	units
+metric	jump_standing_height	57.459	units
+metric	jump_crouch_eye_peak	53.860	units
+metric	jump_crouch_eye_peak	54.106	units
+metric	jump_crouch_eye_peak	53.974	units
+metric	jump_crouch_eye_peak	53.875	units
+metric	jump_crouch_eye_peak	53.913	units
+metric	strafe_slide_after_stop	56.692	units
+metric	strafe_samples_until_still	11.000	samples (15 ms)
+metric	strafe_slide_after_stop	57.194	units
+metric	strafe_samples_until_still	12.000	samples (15 ms)
+metric	strafe_slide_after_stop	56.932	units
+metric	strafe_samples_until_still	11.000	samples (15 ms)
+metric	strafe_slide_after_stop	56.171	units
+metric	strafe_samples_until_still	11.000	samples (15 ms)
+metric	strafe_slide_after_stop	56.845	units
+metric	strafe_samples_until_still	11.000	samples (15 ms)
+shot	grenade1_throw_run1	grenade1_throw_run1.jpg
+shot	grenade1_land_run1	grenade1_land_run1.jpg
+shot	grenade1_throw_run2	grenade1_throw_run2.jpg
+shot	grenade1_land_run2	grenade1_land_run2.jpg
+shot	grenade1_throw_run3	grenade1_throw_run3.jpg
+shot	grenade1_land_run3	grenade1_land_run3.jpg
+shot	firstshot_run1	firstshot_run1.jpg
+shot	firstshot_run2	firstshot_run2.jpg
+shot	firstshot_run3	firstshot_run3.jpg
+shot	spray_run1	spray_run1.jpg
+shot	spray_run2	spray_run2.jpg
+shot	spray_run3	spray_run3.jpg
