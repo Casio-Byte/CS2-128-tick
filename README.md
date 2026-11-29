@@ -84,9 +84,35 @@ Patched (128 Tick)
 
 <img width="896" height="313" alt="128" src="https://github.com/user-attachments/assets/e46b3392-6dc5-4488-a637-43c60254b09c" />
 
-To compare how 64 and 128 tick actually play (grenade lineups, jump height, movement, first shot, spraying, peeking), use the [test kit](tick-test/README.md).
-
 If it still shows about 15 ms, the game isn't at 128. Check the **Info** tab of both launchers (or `cs2-server tick`): the game and the server must both be patched to the same rate, and the server must have been started after patching. The server name also gets a `[128 tick]` tag.
+
+## Test results: 64 vs 128
+
+The [test kit](tick-test/README.md) runs the same tests at both rates on the same spots, by itself, and compares them. Results from two full runs on de_mirage (CS2 1.42.0.1, own LAN server). Full results: [tick-test/results/2026-11-29_mirage](tick-test/results/2026-11-29_mirage/README.md) · [video of the test](https://youtu.be/dlWceVU0ROQ).
+
+| Measurement | 64 tick | 128 tick | Result |
+|---|---|---|---|
+| Input to network send (`cl_ticktiming`) | 14.5–14.7 ms | 6.8–7.2 ms | **halved**: the patch works |
+| Standing jump height | 57.45 units | 57.46 units | the same |
+| Crouch jump, eye peak | 53.85–53.88 units | 53.95–53.97 units | about 0.1 units higher; too small to matter |
+| Slide after a counter-strafe | 54.3–55.9 units | 56.8–57.0 units | no reliable difference (spread larger than the gap) |
+| Time until standing still | 150–162 ms | 168 ms | the same within the spread |
+
+What this means: at 128 tick your input reaches the server about 7.5 ms sooner. How the game plays (jumps, movement, shooting, grenades) is the same, because CS2 already places those inputs between ticks (sub-tick).
+
+The screenshots below are 64 tick on the left and 128 tick on the right, from the same spot and angle.
+
+**First shot after a counter-strafe.** Ten shots, each straight after stopping with a counter-strafe, at a flat wall from top mid. The red boxes mark where each bullet hit (`sv_showimpacts`). Both rates put all ten in one tight group on the same spot: stopping is just as accurate at 64.
+
+![First shot after a counter-strafe, 64 vs 128 tick](tick-test/results/2026-11-29_mirage/compare/firstshot.jpg)
+
+**AK spray.** A full magazine without pulling down, same spot. The pattern climbs and then spreads sideways, in the same shape and size at both rates.
+
+![AK spray, 64 vs 128 tick](tick-test/results/2026-11-29_mirage/compare/spray.jpg)
+
+**Window smoke.** Valve's T-spawn jump-throw lineup, seen from above mid a few seconds after the throw. In CS:GO, jump-throws landed differently at 64 and 128; in CS2 the smoke lands in window at both.
+
+![Window smoke landing, 64 vs 128 tick](tick-test/results/2026-11-29_mirage/compare/grenade1_land.jpg)
 
 ## Tick rates
 
