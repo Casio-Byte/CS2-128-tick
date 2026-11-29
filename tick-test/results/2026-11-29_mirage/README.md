@@ -4,7 +4,7 @@ Two complete runs with `ticktest_runner auto`, CS2 1.42.0.1, own LAN server (`-i
 
 | | 64 tick | 128 tick | Report |
 |---|---|---|---|
-| Run 1 | 04:46 | 04:51 | [run1/report_64_vs_128.html](run1/report_64_vs_128.html) |
+| Run 1 | 04:46 | 04:51 | numbers and logs only (`run1/`) |
 | Run 2 | 05:36 | 05:41 | [run2/report_64_vs_128.html](run2/report_64_vs_128.html) |
 
 **Video of the test:** [youtu.be/dlWceVU0ROQ](https://youtu.be/dlWceVU0ROQ)
@@ -43,7 +43,7 @@ The HTML reports show every screenshot with its difference image; download the f
 
 ![Spray, 64 vs 128](compare/spray.jpg)
 
-**Window smoke landing** (T-spawn jump-throw, camera above mid; run 1). The smoke lands in window at both rates.
+**Window smoke landing** (T-spawn jump-throw, camera above mid; taken from run 1, where the smoke had bloomed). The smoke lands in window at both rates.
 
 ![Window smoke landing, 64 vs 128](compare/grenade1_land.jpg)
 
@@ -63,5 +63,6 @@ In run 2 the landing screenshot was taken just before the smoke bloomed (only th
 
 ## Files
 
-- `run1/`, `run2/`: each has `64_…/` and `128_…/` (screenshots, `results.txt`, `run.log`), `diff_64_vs_128/` and the HTML report.
+- `run2/`: `64_…/` and `128_…/` (screenshots, `results.txt`, `run.log`), `diff_64_vs_128/` and the HTML report.
+- `run1/`: `results.txt` and `run.log` for both rates (its screenshots are replaced by run 2's).
 - `compare/`: the side-by-side images above.

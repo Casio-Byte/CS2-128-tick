@@ -58,7 +58,7 @@ What `auto` does, in order:
 2. **Patch:** patches **your game only** to that rate, with the same patch and backups as the Client Launcher (at 64 it makes sure your game is unpatched).
 3. **Launch:** starts CS2 through Steam with `-insecure -condebug +exec ticktest_auto +connect <server>`.
 4. **Server settings:** once you're in the game, it reads the current value of each setting from `ticktest.cfg` and sends the test values over RCON. It then ends warmup, kicks bots, restarts the round and joins you as CT.
-5. **Spots:** uses your spawn point as the test spot. It is saved per map under `[auto]` in `ticktest_runner.ini`, so every run at every rate uses the same position. Jump and strafe run from that spot, first shot and spray aim at the floor in front of it, and two grenade throws go from it at fixed angles (one of them a jump-throw). Spots you saved with `savespot` take priority.
+5. **Spots:** on **de_mirage** it uses built-in spots: jumps on A site; counter-strafe, first shot and spray from top mid, level and face on to the brick wall below Catwalk; the T-spawn window smoke as a jump-throw, with a camera above mid for the landing. On other maps it uses your spawn point for jumps, strafes and grenades, and searches once for a plain wall to shoot at face on from about 500 units; both are saved per map under `[auto]` in `ticktest_runner.ini`, so every run at every rate uses the same spots. Spots you saved with `savespot` take priority.
 6. **Tests:** runs the tests, closes CS2, puts the server settings back over RCON and restores your game to 64 tick.
 7. **Report:** makes the report as soon as runs at two rates exist.
 
@@ -67,14 +67,14 @@ If anything goes wrong or you press **Pause**, it still closes CS2, puts the ser
 **Setup (once)**
 1. Put `ticktest_runner.exe` in its own folder; results go to `results\` next to it. Run `.\ticktest_runner setup` in a terminal there. This writes `ticktest_auto.cfg` (and `ticktest_auto_off.cfg` to undo) into CS2's `cfg` folder, plus `ticktest_runner.ini` next to the exe.
 2. Add **`-condebug`** to CS2's launch options in Steam (right-click CS2 → Properties → Launch options). This makes CS2 write the console log the runner reads.
-3. Start the server (at 64 first) and run `exec ticktest` there. Start CS2 with the Client Launcher at the same rate and join. In CS2's console run **`exec ticktest_auto`**. This binds the keypad keys (Ins, End, arrows, 5, *); if you use the keypad for buy binds, run `exec ticktest_auto_off` afterwards.
+3. Start the server (at 64 first) and run `exec ticktest` there. Start CS2 with the Client Launcher at the same rate and join. In CS2's console run **`exec ticktest_auto`**. This binds keypad keys `*`, `0`, `1`, `2`, `4`, `5`, `6`, `8` and `9`; `auto` removes them again when it closes CS2, otherwise run `exec ticktest_auto_off` if you use the keypad for buy binds.
 4. **Save the spots.** For each name, run `.\ticktest_runner savespot <name>`, switch to CS2 and stand there during the 5-second countdown:
 
    | Spot | Where |
    |---|---|
    | `jump` | flat open ground |
    | `strafe` | flat ground with room to the left |
-   | `wall` | facing a flat wall about 10 m away |
+   | `wall` | level and face on to a flat, plain wall about 500 units away |
    | `grenade1` … `grenade9` | your lineup spots, looking at the aim point |
    | `grenade1_view` … | where to look at that lineup's landing |
 
@@ -92,7 +92,7 @@ If anything goes wrong or you press **Pause**, it still closes CS2, puts the ser
 | Standing jump height, crouch-jump peak | highest `getpos` during the jump |
 | Counter-strafe | distance slid after the stop, and how long until still (`getpos` every 15 ms) |
 | Grenade lineups | screenshots from the throw spot and the landing view, normal or jump-throw |
-| First shot, AK spray | screenshots of the bullet impacts (client and server) on the wall |
+| First shot, AK spray | screenshots of the bullet impacts (`sv_showimpacts`) on the wall; bullet holes are switched off during these tests and impacts clear between runs |
 
 Peeking (test 6) needs two people, and latency with a click-to-photon tester (test 7) needs the tester, so those stay manual.
 
