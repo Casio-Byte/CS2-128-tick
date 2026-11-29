@@ -71,7 +71,7 @@ def gen(name, out):
         out.append('  {0x%08x, %d, %d, {0x%02x,0x%02x,0x%02x,0x%02x}, %d}, /* %s %s */' %
                    (o, typ, k, ob[0], ob[1], ob[2], ob[3], nd, rva, txt.replace('*/', '* /')))
     out.append('};')
-    out.append('static const tp_dll %s_DLL = { L"%s", %d, "%s", 0x%08x, 0x%08x, %s_SITES, %d };' %
+    out.append('static const tp_dll %s_DLL = { L"%s", %d, "%s", 0x%08x, 0x%08x, %s_SITES, %d, NULL, 0 };' %
                (sym, {'engine2': 'game\\\\bin\\\\win64\\\\engine2.dll', 'server': 'game\\\\csgo\\\\bin\\\\win64\\\\server.dll',
                       'client': 'game\\\\csgo\\\\bin\\\\win64\\\\client.dll'}[name],
                 len(blob), sha, fpad_off, dpad_off, sym, len(rows)))

@@ -1,10 +1,24 @@
 CS2 1.42.0.1 tick patch coverage - every 1/64 and 64.0 use found in the three DLLs
 
+NOTE (v4.1): engine2.dll 0x422df0-0x487650 is WebRTC audio processing (voice: echo canceller AEC3, noise
+suppression; 64-sample blocks). 9 sites there were patched by the general rules up to v4.0 - incl. 0x42bb46, the
+AEC3 EchoAudibility defaults {256, 64, 128, 10} - and are left alone from v4.1 (listed below). Found while
+building the Linux tables (docs/coverage_linux_1420.txt).
+
 === engine2.dll: + 1 raw instruction edit at rva 0x6145b (jmp 0x6149e): the cl_tickpacket_recvmargin_window
     "is too big" warning printed every tick at 128/256; the 256-command clamp right after it is kept.
-=== engine2.dll: 107 patched + 4 constants, 18 left alone
-  patched by reason: 1/64 scalar (interval) 35, time2tick 29, tick2time 23, same function as tick math 7, interval store 5, getter returns interval 1, reviewed: HLTV broadcast tps (ticks per second) 1, reviewed: HLTV FullFrame tick rate imm 1, reviewed: HLTV SendClientMessages: seconds->ticks 1, reviewed: HLTV full-frame tick interval (double) 1, reviewed: crash info 'update <tickrate>' 1, reviewed: main loop: dedicated server frame cap = tick rate (FilterTime) 1, imm in tick function 1
+=== engine2.dll: 98 patched + 4 constants, 27 left alone
+  patched by reason: time2tick 29, 1/64 scalar (interval) 28, tick2time 23, same function as tick math 6, interval store 5, getter returns interval 1, reviewed: HLTV broadcast tps (ticks per second) 1, reviewed: HLTV FullFrame tick rate imm 1, reviewed: HLTV SendClientMessages: seconds->ticks 1, reviewed: HLTV full-frame tick interval (double) 1, reviewed: crash info 'update <tickrate>' 1, reviewed: main loop: dedicated server frame cap = tick rate (FilterTime) 1
   left alone (each reviewed):
+    0042bb46 f_64   mov      reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick - EchoAudibility defaults {256,64,128,10}
+    0046300b f_inv  movss    reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick
+    00464780 f_inv  movss    reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick
+    004780f2 f_inv  movss    reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick
+    00478dfd f_64   mulss    reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick
+    0047902d f_inv  mulss    reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick
+    00479245 f_inv  movss    reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick
+    0047cc29 f_inv  movss    reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick
+    0047d133 f_inv  movss    reviewed: WebRTC audio processing (voice echo canceller / AEC3, 64-sample blocks) - not tick
     00062477 f_64   mulss    64.0 without tick context      %6sms || %6.1fms || print || summary || detail
     0023e5d2 f_64   mov      imm, no tick context           CSemiAutoRWLockT<class CThreadRWLock_FastRead>::Unlock || C:\buildworker\csgo_rel_win64\build\src\public\tier0
     0023fa6a f_64   addss    64.0 without tick context      origin || angles || classname || info_player_start || Player %d || output_color_back_buffer || output_depth_ba
@@ -159,7 +173,7 @@ v4 leaves out b4cc94 (server) / 93bdc9 (client): x and y are both scaled by 64 a
 lookup, not ticks; 37f001 sits in allocation-size code. The 'aggressive' v2.4.1/v3 sites have no tick
 maths in reach in v4's analysis. Revisit these first if a timing bug shows up at 128/256.
 
-engine2.dll: v2.4.1/v3 103 sites, v4 107 sites, 101 in both
+engine2.dll: v2.4.1/v3 103 sites, v4.0 107 sites (v4.1: 98, WebRTC excluded), 101 in both
    only v2.4.1/v3: 0038a1f6 aggressive [unknown:rate]  v4 leaves it: 64.0 without tick context
    only v2.4.1/v3: 004794cd aggressive [unknown:rate]  v4 leaves it: 64.0 without tick context
    only v4:        0011aeef reviewed: HLTV broadcast tps (ticks per second)

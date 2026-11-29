@@ -51,8 +51,11 @@ Backups - nothing is left in the CS2 folder
   If Steam updates CS2 while it is patched, the new files are left alone and
   the old backup is discarded.
 
-What it patches (617 edits in total)
-  engine2 107 sites, server 197, client 301, plus 4 constants per DLL written
+What it patches (609 edits in total)
+  (Since v4.1 the WebRTC voice processing code in engine2 - echo canceller,
+  noise suppression, 64-sample audio blocks - is no longer touched: 9 sites
+  up to v4.0 were not tick maths.)
+  engine2 98 sites + 1 instruction edit, server 197, client 301, plus 4 constants per DLL written
   into int3 padding in .text (rate and 1/rate, float and double).
   - RIP-relative SSE reads of 1/64 and 64.0 used for tick math are pointed
     at the new constants.

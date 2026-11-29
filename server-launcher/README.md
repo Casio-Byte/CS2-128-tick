@@ -39,7 +39,10 @@ Modes
   Mode settings: game\csgo\cfg\cs2launcher_<mode>.cfg (rewritten on Start).
 
 Tick
-  Patch coverage (CS2 1.42.0.1): 617 edits - engine2 107 sites, server 197,
+  (Since v4.1 the WebRTC voice processing code in engine2 - echo canceller,
+  noise suppression, 64-sample audio blocks - is no longer touched: 9 sites
+  up to v4.0 were not tick maths.)
+  Patch coverage (CS2 1.42.0.1): 609 edits - engine2 98 sites + 1 edit, server 197,
   client 301 + 4 constants each, incl. the dedicated-server frame cap, GOTV
   tick rate/delay and lag compensation. Every 1/64 / 64.0 use left alone is
   listed with its reason in src/engine/coverage_1420.txt.

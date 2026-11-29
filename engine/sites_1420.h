@@ -101,17 +101,8 @@ static const tp_site ENGINE2_SITES[] = {
   {0x00381f24, 0, 1, {0x50,0xdf,0x29,0x00}, -3675872}, /* 0x382b20 movss xmm2, dword ptr [rip + 0x29df50] */
   {0x0038a1ad, 0, 1, {0xc7,0x5c,0x29,0x00}, -3709289}, /* 0x38ada9 mulss xmm0, dword ptr [rip + 0x295cc7] */
   {0x00393967, 0, 1, {0x0d,0xc5,0x28,0x00}, -3748131}, /* 0x394563 movss xmm1, dword ptr [rip + 0x28c50d] */
-  {0x0042af4c, 1, 0, {0x00,0x00,0x80,0x42}, 0}, /* 0x42bb46 mov dword ptr [rcx + 0x124], 0x42800000 */
-  {0x0046240f, 0, 1, {0x65,0xda,0x1b,0x00}, -4594635}, /* 0x46300b movss xmm3, dword ptr [rip + 0x1bda65] */
-  {0x00463b85, 0, 1, {0xef,0xc2,0x1b,0x00}, -4600641}, /* 0x464780 movss xmm9, dword ptr [rip + 0x1bc2ef] */
-  {0x004774f7, 0, 1, {0x7d,0x89,0x1a,0x00}, -4680883}, /* 0x4780f2 movss xmm9, dword ptr [rip + 0x1a897d] */
-  {0x00478201, 0, 0, {0x2f,0x7e,0x1a,0x00}, -4684225}, /* 0x478dfd mulss xmm3, dword ptr [rip + 0x1a7e2f] */
-  {0x00478431, 0, 1, {0x43,0x7a,0x1a,0x00}, -4684781}, /* 0x47902d mulss xmm0, dword ptr [rip + 0x1a7a43] */
-  {0x00478649, 0, 1, {0x2b,0x78,0x1a,0x00}, -4685317}, /* 0x479245 movss xmm1, dword ptr [rip + 0x1a782b] */
-  {0x0047c02d, 0, 1, {0x47,0x3e,0x1a,0x00}, -4700137}, /* 0x47cc29 movss xmm7, dword ptr [rip + 0x1a3e47] */
-  {0x0047c538, 0, 1, {0x3c,0x39,0x1a,0x00}, -4701428}, /* 0x47d133 movss xmm8, dword ptr [rip + 0x1a393c] */
 };
-static const tp_dll ENGINE2_DLL = { L"game\\bin\\win64\\engine2.dll", 7457432, "c525a3f56b3eb6be6de5efaeb4fed753c11689cc60cf7eb3bfa6e38730611c74", 0x00000844, 0x004fcee4, ENGINE2_SITES, 108 };
+static const tp_dll ENGINE2_DLL = { L"game\\bin\\win64\\engine2.dll", 7457432, "c525a3f56b3eb6be6de5efaeb4fed753c11689cc60cf7eb3bfa6e38730611c74", 0x00000844, 0x004fcee4, ENGINE2_SITES, 99, NULL, 0 };
 /* server.dll  CS2 1.42.0.1  sha256 45fdde774c52dd04a1a65d669bd47d909fb993996c31577a60eeee07f8601c28  size 34572952 */
 static const tp_site SERVER_SITES[] = {
   {0x000c8bde, 0, 1, {0x5a,0x14,0x6b,0x01}, -808514}, /* 0xc97da movss xmm2, dword ptr [rip + 0x16b145a] */
@@ -312,7 +303,7 @@ static const tp_site SERVER_SITES[] = {
   {0x01084c41, 0, 1, {0xf7,0x53,0x6f,0x00}, -17307301}, /* 0x108583d mulss xmm1, dword ptr [rip + 0x6f53f7] */
   {0x01557d13, 0, 0, {0x95,0x05,0x92,0x00}, -22366075}, /* 0x155890f movss xmm1, dword ptr [rip + 0x920595] */
 };
-static const tp_dll SERVER_DLL = { L"game\\csgo\\bin\\win64\\server.dll", 34572952, "45fdde774c52dd04a1a65d669bd47d909fb993996c31577a60eeee07f8601c28", 0x0000359c, 0x000038b8, SERVER_SITES, 197 };
+static const tp_dll SERVER_DLL = { L"game\\csgo\\bin\\win64\\server.dll", 34572952, "45fdde774c52dd04a1a65d669bd47d909fb993996c31577a60eeee07f8601c28", 0x0000359c, 0x000038b8, SERVER_SITES, 197, NULL, 0 };
 /* client.dll  CS2 1.42.0.1  sha256 afe9cf1ffd9770831bedb0e6fc51e3f217b77358b8b537539ba1a1cd38502493  size 39173272 */
 static const tp_site CLIENT_SITES[] = {
   {0x000b10ae, 0, 1, {0x32,0x62,0xa1,0x01}, -707338}, /* 0xb1caa movss xmm2, dword ptr [rip + 0x1a16232] */
@@ -617,6 +608,6 @@ static const tp_site CLIENT_SITES[] = {
   {0x011bca96, 0, 1, {0x4a,0xa8,0x90,0x00}, -18580722}, /* 0x11bd691 movss xmm8, dword ptr [rip + 0x90a84a] */
   {0x011bd6cb, 0, 1, {0x15,0x9c,0x90,0x00}, -18583847}, /* 0x11be2c6 movss xmm8, dword ptr [rip + 0x909c15] */
 };
-static const tp_dll CLIENT_DLL = { L"game\\csgo\\bin\\win64\\client.dll", 39173272, "afe9cf1ffd9770831bedb0e6fc51e3f217b77358b8b537539ba1a1cd38502493", 0x000045a4, 0x0000510c, CLIENT_SITES, 301 };
+static const tp_dll CLIENT_DLL = { L"game\\csgo\\bin\\win64\\client.dll", 39173272, "afe9cf1ffd9770831bedb0e6fc51e3f217b77358b8b537539ba1a1cd38502493", 0x000045a4, 0x0000510c, CLIENT_SITES, 301, NULL, 0 };
 static const tp_dll *const TP_BUILD_1420[3] = { &ENGINE2_DLL, &SERVER_DLL, &CLIENT_DLL };
 #define TP_BUILD_1420_NAME "1.42.0.1 (Nov 23 2026)"
