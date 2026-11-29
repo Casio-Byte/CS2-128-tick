@@ -5,8 +5,19 @@ Headless CS2 dedicated server tool for Linux: the Linux counterpart of the Windo
 > [!WARNING]
 > LAN / `-insecure` servers only. Never anything that touches official Valve or VAC servers. Players must use the game launcher at the same tick rate.
 
-> [!IMPORTANT]
-> **The Linux tick patch has no tables yet.** The Linux server libraries (`libengine2.so`, `libserver.so`) are different binaries from the Windows DLLs, so the Windows tables can't be used. Until a Linux build of CS2 has been analysed and its table added to [`../engine/sites_linux.h`](../engine/sites_linux.h), `start --tick 128/256` and `patch` refuse, print the SHA-256 of the server files, and change nothing. `--tick 64` runs normally. Everything else (install, plugins, modes, RCON, players, admins, matches) works independently of the patch.
+## Tick patch on Linux
+
+Supported build: **CS2 1.42.0.1 (Nov 23 2026)**, the same build as the Windows tables. The Linux libraries are clang builds and differ from the Windows DLLs, so they have their own tables ([`../engine/sites_linux.h`](../engine/sites_linux.h)). They were made with the same method ([`../tools/v4/elf`](../tools/v4/elf/README.md)) and cross-checked against the reviewed Windows decisions:
+
+| | patched | left alone |
+|---|---|---|
+| `libengine2.so` | 141 sites + 1 instruction edit (the `cl_tickpacket_recvmargin_window` warning) | 36 |
+| `libserver.so` | 291 | 84 |
+| `libclient.so` | 615 | 152 |
+
+Each library also gets 4 new constants (rate and 1/rate, float and double) written into int3 padding. `libengine2.so` additionally gets 2 vector constants, because clang turns some tick maths into vector instructions. Every site left alone is listed with its reason in [`../docs/coverage_linux_1420.txt`](../docs/coverage_linux_1420.txt).
+
+Any other build is refused with nothing changed, and `--tick 64` always works. **Tested:** patching, verification and exact restore against copies of the real 1.42.0.1 libraries. **Not tested:** a real Linux CS2 server running at 128/256 tick.
 
 ## Needs
 

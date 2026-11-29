@@ -1,0 +1,33 @@
+{
+  "libengine2.so": {
+    "patch": {
+      "2e1050": "tick-rate getter (virtual, returns 64.0) - Windows engine2 0x24a80",
+      "374c80": "status/crash info 'rate %i update %g' - Windows 0x20cac4",
+      "5b8f60": "HLTV broadcast /start?...&tps=%.1f - Windows 0x11aeef",
+      "5b975f": "HLTV FullFrame tick rate imm - Windows 0x11ca28",
+      "37ac08": "main loop: server frame cap = tick rate (FilterTime) - Windows 0x2116d7",
+      "4e6aeb": "vector tick2time {1/64,1/64}: ProcessTick - two ticks to times (vector slot)",
+      "4ea220": "vector tick2time {1/64,1/64}: ClientPollNetworking (vector slot)",
+      "4ea4c3": "vector tick2time {1/64,1/64}: ClientPollNetworking (vector slot)",
+      "4feb38": "packed interval store {1.0, 1/64} (like Windows interval store 0xa6c09) (vector slot)"
+    },
+    "skip": {}
+  },
+  "libserver.so": {
+    "patch": {
+      "1ac9db1": "lag compensation ('target time backtrack'): rate kept for later - Windows 0xed6922/0xed7bb4",
+      "1abd2a9": "debug print '... vs. tickrate of %g' (display)"
+    },
+    "skip": {
+      "14472de": "Scorch: 64.0 subtracted (distance), Windows 0x3a28a0 skips it"
+    }
+  },
+  "libclient.so": {
+    "patch": {
+      "18ff13b": "TrueView: seconds*rate -> ticks, clamped to 0..256 ticks",
+      "196297f": "TrueView adjust timing: time (+0xd0) * rate -> ticks (+0xd8)",
+      "1944e01": "TrueView print 'Client tick [%d + %.2f]': time*rate (display)"
+    },
+    "skip": {}
+  }
+}

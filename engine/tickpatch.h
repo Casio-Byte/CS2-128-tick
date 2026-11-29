@@ -20,11 +20,20 @@
 
 typedef struct {
     uint32_t off;        /* file offset of the 4 bytes to edit */
-    uint8_t  type;       /* 0 = redirect disp32, 1 = imm32, 2 = raw 4 bytes */
-    uint8_t  kind;       /* 0 f64(64.0f) 1 finv(1/64f) 2 d64 3 dinv */
+    uint8_t  type;       /* 0 = redirect disp32, 1 = imm32, 2 = raw 4 bytes, 3 = redirect disp32 to a vector slot */
+    uint8_t  kind;       /* type 0/1: 0 f64(64.0f) 1 finv(1/64f) 2 d64 3 dinv; type 3: vector slot index */
     uint8_t  orig[4];    /* original 4 bytes (checked) */
     int32_t  newdisp;    /* type 0: new disp32; type 2: the 4 new bytes */
 } tp_site;
+
+/* Vector slot: a copy of a packed constant (e.g. {1/64, 1/64, 0, 0}) placed in int3 padding,
+   with only the 1/64 / 64.0 float lanes replaced. Used by type 3 sites (clang vectorises tick math). */
+typedef struct {
+    uint32_t off;            /* file offset of the slot (16-byte aligned in memory) */
+    uint8_t  size;           /* 8 or 16 bytes */
+    uint8_t  lane[4];        /* per 4-byte lane: 0xFF keep tmpl, 0 = rate (float), 1 = 1/rate (float) */
+    uint8_t  tmpl[16];       /* original constant bytes */
+} tp_vslot;
 
 typedef struct {
     const wchar_t *rel;      /* path below the CS2 folder */
@@ -34,6 +43,8 @@ typedef struct {
     uint32_t dpad_off;       /* 16 bytes: double rate, double 1/rate */
     const tp_site *sites;
     uint32_t nsites;
+    const tp_vslot *vslots;  /* optional (Linux tables), NULL/0 otherwise */
+    uint32_t nvslots;
 } tp_dll;
 
 #include "sites_1420.h"
@@ -116,6 +127,13 @@ static int tp_patch_buffer(const tp_dll *t, uint8_t *buf, size_t len, int rate, 
     }
     for (int k = 0; k < 8; k++)  if (buf[t->fpad_off + k] != 0xCC) { snprintf(err, errsz, "float padding not free"); return -1; }
     for (int k = 0; k < 16; k++) if (buf[t->dpad_off + k] != 0xCC) { snprintf(err, errsz, "double padding not free"); return -1; }
+    for (uint32_t v = 0; v < t->nvslots; v++) {
+        const tp_vslot *vs = &t->vslots[v];
+        if (vs->size > 16 || vs->off + vs->size > len) { snprintf(err, errsz, "vector slot %u out of range", v); return -1; }
+        for (int k = 0; k < vs->size; k++) if (buf[vs->off + k] != 0xCC) { snprintf(err, errsz, "vector slot %u padding not free", v); return -1; }
+    }
+    for (uint32_t i = 0; i < t->nsites; i++)
+        if (t->sites[i].type == 3 && t->sites[i].kind >= t->nvslots) { snprintf(err, errsz, "site %u: bad vector slot", i); return -1; }
 
     float  fr = (float)rate, fi = 1.0f / (float)rate;
     double dr = (double)rate, di = 1.0 / (double)rate;
@@ -124,9 +142,19 @@ static int tp_patch_buffer(const tp_dll *t, uint8_t *buf, size_t len, int rate, 
     memcpy(buf + t->dpad_off, &dr, 8);
     memcpy(buf + t->dpad_off + 8, &di, 8);
     int edits = 4;
+    for (uint32_t v = 0; v < t->nvslots; v++) {
+        const tp_vslot *vs = &t->vslots[v];
+        uint8_t b[16]; memcpy(b, vs->tmpl, 16);
+        for (int l = 0; l < vs->size / 4; l++) {
+            if (vs->lane[l] == 0) memcpy(b + 4 * l, &fr, 4);
+            else if (vs->lane[l] == 1) memcpy(b + 4 * l, &fi, 4);
+        }
+        memcpy(buf + vs->off, b, vs->size);
+        edits++;
+    }
     for (uint32_t i = 0; i < t->nsites; i++) {
         const tp_site *s = &t->sites[i];
-        if (s->type == 0 || s->type == 2) memcpy(buf + s->off, &s->newdisp, 4);
+        if (s->type == 0 || s->type == 2 || s->type == 3) memcpy(buf + s->off, &s->newdisp, 4);
         else                              memcpy(buf + s->off, s->kind == 1 ? (const void *)&fi : (const void *)&fr, 4);
         edits++;
     }

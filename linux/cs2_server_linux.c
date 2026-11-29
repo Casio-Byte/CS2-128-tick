@@ -29,7 +29,7 @@
 #include "../engine/tp_files_posix.h"
 #include "cs2server_sh.h"            /* cs2server_sh[], cs2server_sh_len (xxd -i cs2server.sh) */
 
-#define APP_VER "1.0"
+#define APP_VER "1.1"
 #define PATHN 4096
 
 static const char *MODES[4] = { "competitive", "wingman", "practice", "retakes" };
