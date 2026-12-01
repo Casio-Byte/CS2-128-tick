@@ -8,7 +8,7 @@ Three programs, all version **1.0**:
 | Program | For | Release file |
 |---|---|---|
 | [**Client Launcher**](game-launcher/README.md) | Players on Windows: patches the game, launches CS2 with `-insecure`, restores 64 tick when CS2 closes | `CS2-128-Client-Launcher.zip` |
-| [**Server Launcher**](server-launcher/README.md) | A Windows dedicated server: SteamCMD install/update, tick patch, MatchZy / Retakes / Deathmatch / 1v1 Arenas modes, players, matches, admins | `CS2-128-Server-Launcher.zip` |
+| [**Server Launcher**](server-launcher/README.md) | A Windows dedicated server: SteamCMD install/update, tick patch, MatchZy / Retakes / Deathmatch / 1v1 Arenas modes, Workshop maps with `!rtv` / `!rtg`, players, matches, admins | `CS2-128-Server-Launcher.zip` |
 | [**Linux Server**](linux-server/README.md) (`cs2-server`) | A Linux dedicated server: the same features as a command-line tool, with a systemd unit | `CS2-128-Server-Linux-x86_64.tar.gz` |
 
 > [!WARNING]
@@ -189,6 +189,7 @@ The patched file replaces the original with the same timestamps. Restore writes 
 | [`game-launcher/`](game-launcher/) | Client Launcher (Win32, C) |
 | [`server-launcher/`](server-launcher/) | Server Launcher (Win32, C) and its embedded PowerShell helper `cs2server.ps1` (SteamCMD, plugins, modes) |
 | [`linux-server/`](linux-server/) | `cs2-server` (C) and its embedded shell helper `cs2server.sh` |
+| [`server-plugin/`](server-plugin/) | CS2128Vote: the launchers' own CounterStrikeSharp plugin for `!rtv` / `!rtg` (C#, .NET 8) |
 | [`tools/windows/`](tools/windows/README.md), [`tools/linux/`](tools/linux/README.md) | Analysis pipeline that generates and verifies the tables (Python, capstone) |
 | [`tick-test/`](tick-test/README.md) | Test kit: configs, a results sheet and `ticktest_runner` (C, automatic runs with screenshots) for comparing 64 vs 128 tick |
 | [`docs/`](docs/) | Coverage lists: every 1/64 / 64.0 use, patched or left alone, with the reason |
@@ -204,7 +205,7 @@ No Valve files are in this repository. The tables contain only file offsets, the
 sudo apt install gcc gcc-mingw-w64-x86-64 zip
 ./build.sh package        # -> dist/release/: the three release files + SHA256SUMS.txt
 ```
-`./build.sh windows`, `./build.sh linux` or `./build.sh test` builds just one part.
+`./build.sh windows`, `./build.sh linux` or `./build.sh test` builds just one part. The `!rtv` / `!rtg` plugin needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (`./build.sh plugin`); without it the server releases are packaged without the plugin.
 
 **Windows (MSYS2, Windows exes only):** install [MSYS2](https://www.msys2.org/), then in the UCRT64 shell `pacman -S mingw-w64-ucrt-x86_64-gcc`, and run `build.bat` (or `CROSS= ./build.sh windows`). Output: `dist\windows\`.
 

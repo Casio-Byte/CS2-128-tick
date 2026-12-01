@@ -30,8 +30,15 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install MinGW-w64
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 zip
-      - name: Build, test and package
-        run: ./build.sh package
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build, test and package (incl. the !rtv / !rtg plugin)
+        run: REQUIRE_PLUGIN=1 ./build.sh package
+      - name: Release files contain the plugin
+        run: |
+          unzip -l dist/release/CS2-128-Server-Launcher.zip | grep -q 'plugin/CS2128Vote/CS2128Vote.dll'
+          tar -tzf dist/release/CS2-128-Server-Linux-x86_64.tar.gz | grep -q 'plugin/CS2128Vote/CS2128Vote.dll'
       - uses: actions/upload-artifact@v5
         with:
           name: release-files

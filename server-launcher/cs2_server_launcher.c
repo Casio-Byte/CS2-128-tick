@@ -27,6 +27,7 @@
 #include <wininet.h>
 #include <stdio.h>
 #include <wchar.h>
+#include <ctype.h>
 #include "../engine/tp_files.h"
 
 #define APP_TITLE L"CS2 128-Tick Server Launcher"
@@ -42,6 +43,8 @@
 #define WM_APP_EXTIP (WM_APP + 8)
 #define WM_APP_EMBED (WM_APP + 9)
 #define WM_APP_INFO (WM_APP + 10)
+#define WM_APP_MAPADD (WM_APP + 21)
+#define WM_APP_CFGRELOAD (WM_APP + 22)
 #define WM_APP_ADMINRES (WM_APP + 11)
 #define IDR_PS1 101
 
@@ -52,7 +55,8 @@ enum {
     ID_TAB, ID_CONSOLE, ID_PLIST, ID_PREFRESH, ID_PKICK, ID_PBAN, ID_PBANS, ID_PPROFILE, ID_PTEAM1, ID_PTEAM2, ID_PSTAT2,
     ID_T1NAME, ID_T1, ID_T2NAME, ID_T2, ID_PPT, ID_SERIES, ID_SIDES, ID_MAPS, ID_EXTRAMAPS, ID_RESOLVE, ID_LOADMATCH, ID_ENDMATCH, ID_MSTAT, ID_CONCLEAR,
     ID_CLOCAL, ID_CEXT, ID_CPORT, ID_CPASS, ID_CSHOWPW, ID_CCMDL, ID_CCMDE, ID_CLINKL, ID_CLINKE, ID_CCOPY1, ID_CCOPY2, ID_CCOPY3, ID_CCOPY4, ID_CEXTREF, ID_CNOTE, ID_CRCON, ID_CCOPYR, ID_CONHOST, ID_EMBED, ID_INFO, ID_INFOCHECK, ID_MAPMODE, ID_MS1, ID_MS2, ID_MS3, ID_MS4, ID_MS5, ID_CHMAP, ID_CHMAPBTN, ID_PLUGCHECK,
-    ID_APROF, ID_ANAME, ID_AFLAGS, ID_AADD, ID_AREMOVE, ID_ALIST, ID_ASTAT, ID_AMZ, ID_ARELOAD, ID_PADMIN
+    ID_APROF, ID_ANAME, ID_AFLAGS, ID_AADD, ID_AREMOVE, ID_ALIST, ID_ASTAT, ID_AMZ, ID_ARELOAD, ID_PADMIN,
+    ID_MLLINK, ID_MLMODE, ID_MLADD, ID_MLLIST, ID_MLREMOVE, ID_MLOPEN, ID_MLREFRESH, ID_MLSTAT, ID_MLFILTER
 };
 
 static HWND g_wnd, g_log;
@@ -842,6 +846,8 @@ static void FindDumps(const Cfg *c, FILETIME since)
 
 static void PostExitDiagnostics(const Cfg *c, DWORD ec, FILETIME started, DWORD ranMs);
 
+static void MapsPrepareStart(const Cfg *c);
+static BOOL TakeSwitch(Cfg *c);
 static BOOL PrepareStart(const Cfg *c)
 {
     if (!HasServer(c->root)) { Log(L"ERROR: no CS2 server in %s - click Install / Update.", c->root); return FALSE; }
@@ -866,6 +872,7 @@ static BOOL PrepareStart(const Cfg *c)
         Log(L"Note: 1v1 Arenas needs an arena map (am_...) for more than one pair. Put the map's Workshop ID in Map (the number in its Workshop link).");
     WriteModeCfg(c);
     WritePluginCfg(c);
+    MapsPrepareStart(c);
     Log(L"Steam server library:");
     if (!EnsureSteamClient(c)) { Log(L"ERROR: the server cannot start without it (\"No %hs\")", STEAMCLIENT_IFACE); return FALSE; }
     if (Preflight(c) && !c->debug) Log(L"Starting anyway - the problems above are the likely cause if it fails.");
@@ -1200,6 +1207,16 @@ static DWORD WINAPI TailThread(LPVOID p)
     return 0;
 }
 
+/* the command line for the log, without secrets */
+static void MaskArgs(const WCHAR *args, WCHAR *shown)
+{
+    wcscpy(shown, args);
+    WCHAR *s;
+    if ((s = wcsstr(shown, L"+sv_setsteamaccount "))) { s += 20; while (*s && *s != L' ') *s++ = L'*'; }
+    if ((s = wcsstr(shown, L"+rcon_password \""))) { s += 16; while (*s && *s != L'"') *s++ = L'*'; }
+    if ((s = wcsstr(shown, L"+sv_password \""))) { s += 14; while (*s && *s != L'"') *s++ = L'*'; }
+}
+
 static DWORD WINAPI Monitor(LPVOID p)
 {
     Cfg c = *(Cfg *)p; free(p);
@@ -1207,12 +1224,7 @@ static DWORD WINAPI Monitor(LPVOID p)
     _snwprintf(dir, MAX_PATH, L"%s\\game\\bin\\win64", c.root);
     _snwprintf(exe, MAX_PATH, L"%s\\cs2.exe", dir);
     BuildArgs(&c, args, 4096);
-    wcscpy(shown, args);
-    /* hide secrets in the log */
-    WCHAR *s;
-    if ((s = wcsstr(shown, L"+sv_setsteamaccount "))) { s += 20; while (*s && *s != L' ') *s++ = L'*'; }
-    if ((s = wcsstr(shown, L"+rcon_password \""))) { s += 16; while (*s && *s != L'"') *s++ = L'*'; }
-    if ((s = wcsstr(shown, L"+sv_password \""))) { s += 14; while (*s && *s != L'"') *s++ = L'*'; }
+    MaskArgs(args, shown);
     DWORD crashes[5] = { 0 }; int nc = 0;
     for (;;) {
         WCHAR cmd[4600]; _snwprintf(cmd, 4600, L"\"%s\" %s", exe, args);
@@ -1274,6 +1286,14 @@ static DWORD WINAPI Monitor(LPVOID p)
         Sleep(300);
         EndConPty(hpc, reader);
         if (g_stopReq) { Log(L"Server stopped."); break; }
+        if (TakeSwitch(&c)) {
+            /* !rtg: the players voted for another game mode; restart the server in it */
+            Log(L"!rtg vote: restarting in %s on %s.", MODEUI[c.mode], c.map);
+            SaveCfg(&c); PostMessageW(g_wnd, WM_APP_CFGRELOAD, 0, 0);
+            if (!PrepareStart(&c)) { Log(L"ERROR: could not prepare %s - server stopped.", MODEUI[c.mode]); break; }
+            BuildArgs(&c, args, 4096); MaskArgs(args, shown);
+            continue;
+        }
         Log(L"Server exited unexpectedly after %.1f s: code 0x%08lx (%lu) = %s.", (GetTickCount() - t0) / 1000.0, ec, ec, ExitMeaning(ec));
         PostExitDiagnostics(&c, ec, started, GetTickCount() - t0);
         DWORD now = GetTickCount();
@@ -1756,7 +1776,7 @@ static void ResolveProfiles(void)
 /* ---------------------------------------------------------------- UI */
 static HFONT g_font, g_mono;
 static HWND g_tab;
-static HWND g_page[7][80]; static int g_npage[7], g_curPage = 0;
+static HWND g_page[8][80]; static int g_npage[8], g_curPage = 0;
 static HWND Mk(HWND h, const WCHAR *cls, const WCHAR *txt, DWORD st, DWORD ex, int x, int y, int w, int hh, int id)
 {
     HWND c = CreateWindowExW(ex, cls, txt, WS_CHILD | WS_VISIBLE | st, x, y, w, hh, h, (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
@@ -2125,6 +2145,296 @@ static void FillCombo(HWND cb, WCHAR names[][64], int n, BOOL keep)
     if (keep) SetWindowTextW(cb, cur);
 }
 
+/* ------------------------------------------------------------- maps (Maps tab, !rtv / !rtg)
+   One list shared with the CS2128Vote plugin: game\csgo\cfg\cs2launcher\maps.txt
+     mode <TAB> map <TAB> workshop id (0 = map on the server) <TAB> in vote (1/0) <TAB> title
+   Maps on the server are added for every mode they fit (CS:GO pack rules); Workshop maps get the mode you pick. */
+typedef struct { int mode; WCHAR map[64]; unsigned long long ws; int vote; WCHAR title[128]; } MapEnt;
+static MapEnt g_ml[600]; static int g_nml; static WCHAR g_mlRoot[MAX_PATH];
+static HWND g_mlLink, g_mlMode, g_mlv, g_mlStat, g_mlFilter;
+static volatile LONG g_mlFilling;
+
+static void MlPath(const WCHAR *root, const WCHAR *name, WCHAR *o)
+{ _snwprintf(o, MAX_PATH, L"%s\\game\\csgo\\cfg\\cs2launcher\\%s", root, name); o[MAX_PATH - 1] = 0; }
+static int ModeIndexW(const WCHAR *s) { for (int i = 0; i < NMODES; i++) if (!_wcsicmp(s, MODES[i])) return i; return -1; }
+
+static void MlLoad(const WCHAR *root)
+{
+    g_nml = 0; wcsncpy(g_mlRoot, root, MAX_PATH - 1);
+    WCHAR p[MAX_PATH]; MlPath(root, L"maps.txt", p);
+    char *s = ReadFrom(p, 0, NULL); if (!s) return;
+    char *ctx = NULL;
+    for (char *ln = strtok_s(s, "\r\n", &ctx); ln && g_nml < 600; ln = strtok_s(NULL, "\r\n", &ctx)) {
+        if (*ln == '#') continue;
+        char *f[5] = { 0 }; int n = 0; f[n++] = ln;
+        for (char *q = ln; *q && n < 5; q++) if (*q == '\t') { *q = 0; f[n++] = q + 1; }
+        if (n < 4) continue;
+        WCHAR w[128]; MultiByteToWideChar(CP_UTF8, 0, f[0], -1, w, 128);
+        int m = ModeIndexW(w); if (m < 0) continue;
+        MapEnt *e = &g_ml[g_nml]; memset(e, 0, sizeof *e);
+        e->mode = m; MultiByteToWideChar(CP_UTF8, 0, f[1], -1, e->map, 64); e->map[63] = 0;
+        e->ws = _strtoui64(f[2], NULL, 10); e->vote = atoi(f[3]) != 0;
+        if (n > 4) { MultiByteToWideChar(CP_UTF8, 0, f[4], -1, e->title, 128); e->title[127] = 0; }
+        if (e->map[0]) g_nml++;
+    }
+    free(s);
+}
+static void MlSave(const WCHAR *root)
+{
+    WCHAR d[MAX_PATH], p[MAX_PATH]; _snwprintf(d, MAX_PATH, L"%s\\game\\csgo\\cfg\\cs2launcher", root);
+    SHCreateDirectoryExW(NULL, d, NULL); MlPath(root, L"maps.txt", p);
+    FILE *f = _wfopen(p, L"wb"); if (!f) { Log(L"WARNING: cannot write %s", p); return; }
+    fputs("# CS2 128-Tick Server Launcher map list (Maps tab). mode<TAB>map<TAB>workshop id (0 = on the server)<TAB>in vote<TAB>title\n", f);
+    for (int i = 0; i < g_nml; i++) {
+        char m[200], t[400];
+        WideCharToMultiByte(CP_UTF8, 0, g_ml[i].map, -1, m, sizeof m, NULL, NULL);
+        WideCharToMultiByte(CP_UTF8, 0, g_ml[i].title, -1, t, sizeof t, NULL, NULL);
+        fprintf(f, "%ls\t%s\t%llu\t%d\t%s\n", MODES[g_ml[i].mode], m, g_ml[i].ws, g_ml[i].vote, t);
+    }
+    fclose(f);
+}
+static int MlFind(int mode, const WCHAR *map, unsigned long long ws)
+{
+    for (int i = 0; i < g_nml; i++)
+        if (g_ml[i].mode == mode && (ws ? g_ml[i].ws == ws : (!g_ml[i].ws && !_wcsicmp(g_ml[i].map, map)))) return i;
+    return -1;
+}
+static BOOL FindFileDepth(const WCHAR *dir, const WCHAR *name, int depth)
+{
+    WCHAR p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%s\\%s", dir, name);
+    if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) return TRUE;
+    if (depth <= 0) return FALSE;
+    _snwprintf(p, MAX_PATH, L"%s\\*", dir);
+    WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW(p, &fd); BOOL ok = FALSE;
+    if (h == INVALID_HANDLE_VALUE) return FALSE;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
+        WCHAR sub[MAX_PATH]; _snwprintf(sub, MAX_PATH, L"%s\\%s", dir, fd.cFileName);
+        if (FindFileDepth(sub, name, depth - 1)) { ok = TRUE; break; }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h); return ok;
+}
+/* add the server's own maps for every mode they fit; returns how many were new */
+static int MlMergeStock(const WCHAR *root)
+{
+    static WCHAR names[256][64]; int n = ListMaps(root, names, 256), added = 0;
+    WCHAR rk[MAX_PATH]; _snwprintf(rk, MAX_PATH, L"%s\\game\\csgo\\addons\\counterstrikesharp\\plugins", root);
+    for (int i = 0; i < n; i++) {
+        WCHAR low[64]; wcscpy(low, names[i]); _wcslwr(low);
+        int modes[NMODES], k = 0;
+        if (!wcsncmp(low, L"am_", 3)) modes[k++] = MODE_ARENAS;
+        else if (!wcsncmp(low, L"de_", 3) || !wcsncmp(low, L"cs_", 3)) {
+            modes[k++] = 0; modes[k++] = 1; modes[k++] = 2; modes[k++] = MODE_DM;
+            WCHAR js[80]; _snwprintf(js, 80, L"%s.json", low);
+            if (FindFileDepth(rk, js, 4)) modes[k++] = MODE_RETAKES;   /* Retakes needs spawns for the map */
+        }
+        for (int j = 0; j < k; j++)
+            if (MlFind(modes[j], names[i], 0) < 0 && g_nml < 600) {
+                MapEnt *e = &g_ml[g_nml++]; memset(e, 0, sizeof *e);
+                e->mode = modes[j]; wcsncpy(e->map, names[i], 63); e->vote = 1; added++;
+            }
+    }
+    return added;
+}
+
+/* Steam Workshop: title of a published file (no API key needed) */
+static BOOL WorkshopTitle(unsigned long long id, WCHAR *title, int cch, WCHAR *err, int ecch)
+{
+    BOOL ok = FALSE; title[0] = 0; err[0] = 0;
+    HINTERNET in = InternetOpenW(L"cs2-server-launcher", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+    HINTERNET cn = in ? InternetConnectW(in, L"api.steampowered.com", INTERNET_DEFAULT_HTTPS_PORT, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0) : NULL;
+    HINTERNET rq = cn ? HttpOpenRequestW(cn, L"POST", L"/ISteamRemoteStorage/GetPublishedFileDetails/v1/", NULL, NULL, NULL,
+                                         INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE, 0) : NULL;
+    char body[80]; int bl = snprintf(body, sizeof body, "itemcount=1&publishedfileids%%5B0%%5D=%llu", id);
+    if (rq && HttpSendRequestW(rq, L"Content-Type: application/x-www-form-urlencoded\r\n", (DWORD)-1, body, bl)) {
+        char *buf = (char *)calloc(1, 65537); DWORD n, tot = 0;
+        while (buf && tot < 65536 && InternetReadFile(rq, buf + tot, 65536 - tot, &n) && n) tot += n;
+        if (buf) {
+            char *r = strstr(buf, "\"result\":"), *t = strstr(buf, "\"title\":\""), *a = strstr(buf, "\"consumer_app_id\":");
+            if (!r || atoi(r + 9) != 1 || !t) _snwprintf(err, ecch, L"Workshop item %llu not found (or not public).", id);
+            else if (a && atoi(a + 18) != 730) _snwprintf(err, ecch, L"Workshop item %llu is not a Counter-Strike 2 item (app %d).", id, atoi(a + 18));
+            else {
+                char o[400]; int k = 0; t += 9;
+                while (*t && *t != '"' && k < (int)sizeof o - 4) {
+                    if (*t == '\\' && t[1]) { t++; if (*t == 'u' && isxdigit((unsigned char)t[1])) { unsigned v = (unsigned)strtoul((char[5]){ t[1], t[2], t[3], t[4], 0 }, NULL, 16); t += 5;
+                            if (v < 0x80) o[k++] = (char)v; else if (v < 0x800) { o[k++] = (char)(0xC0 | v >> 6); o[k++] = (char)(0x80 | (v & 63)); }
+                            else { o[k++] = (char)(0xE0 | v >> 12); o[k++] = (char)(0x80 | ((v >> 6) & 63)); o[k++] = (char)(0x80 | (v & 63)); } continue; } }
+                    o[k++] = *t++;
+                }
+                o[k] = 0;
+                MultiByteToWideChar(CP_UTF8, 0, o, -1, title, cch); title[cch - 1] = 0;
+                for (WCHAR *q = title; *q; q++) if (*q == L'\t' || *q == L'\r' || *q == L'\n') *q = L' ';
+                ok = title[0] != 0;
+                if (!ok) _snwprintf(err, ecch, L"Workshop item %llu has no title.", id);
+            }
+            free(buf);
+        }
+    } else _snwprintf(err, ecch, L"Could not reach the Steam Workshop (error %lu).", GetLastError());
+    if (rq) InternetCloseHandle(rq);
+    if (cn) InternetCloseHandle(cn);
+    if (in) InternetCloseHandle(in);
+    return ok;
+}
+static unsigned long long ParseWorkshopId(const WCHAR *s)
+{
+    const WCHAR *q = wcsstr(s, L"id=");
+    if (q) q += 3; else { q = s; while (*q == L' ') q++; }
+    if (!iswdigit(*q)) return 0;
+    return _wcstoui64(q, NULL, 10);
+}
+
+/* ---- Maps tab */
+static void MlFill(void)
+{
+    InterlockedExchange(&g_mlFilling, 1);
+    SendMessageW(g_mlv, LVM_DELETEALLITEMS, 0, 0);
+    int flt = (int)SendMessageW(g_mlFilter, CB_GETCURSEL, 0, 0) - 1;     /* 0 = all modes */
+    int row = 0;
+    for (int pass = 0; pass < 2; pass++)                                  /* Workshop maps first, then the server's maps */
+        for (int i = 0; i < g_nml; i++) {
+            if ((pass == 0) != (g_ml[i].ws != 0) || (flt >= 0 && g_ml[i].mode != flt)) continue;
+            LVITEMW it = { 0 }; it.mask = LVIF_TEXT | LVIF_PARAM; it.iItem = row; it.lParam = i;
+            it.pszText = g_ml[i].ws && g_ml[i].title[0] ? g_ml[i].title : g_ml[i].map;
+            int r = (int)SendMessageW(g_mlv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+            it.mask = LVIF_TEXT; it.iItem = r;
+            it.iSubItem = 1; it.pszText = (WCHAR *)MODEUI[g_ml[i].mode]; SendMessageW(g_mlv, LVM_SETITEMTEXTW, r, (LPARAM)&it);
+            WCHAR from[64]; if (g_ml[i].ws) _snwprintf(from, 64, L"Workshop %llu", g_ml[i].ws); else wcscpy(from, L"Server");
+            it.iSubItem = 2; it.pszText = from; SendMessageW(g_mlv, LVM_SETITEMTEXTW, r, (LPARAM)&it);
+            LVITEMW st = { 0 }; st.stateMask = LVIS_STATEIMAGEMASK; st.state = INDEXTOSTATEIMAGEMASK(g_ml[i].vote ? 2 : 1);
+            SendMessageW(g_mlv, LVM_SETITEMSTATE, r, (LPARAM)&st);
+            row++;
+        }
+    InterlockedExchange(&g_mlFilling, 0);
+}
+static void MlRefresh(BOOL stock)
+{
+    WCHAR root[MAX_PATH]; GetWindowTextW(g_root, root, MAX_PATH);
+    MlLoad(root);
+    int added = stock ? MlMergeStock(root) : 0;
+    if (added && GetFileAttributesW(root) != INVALID_FILE_ATTRIBUTES) MlSave(root);
+    MlFill();
+    int ws = 0, v = 0; for (int i = 0; i < g_nml; i++) { ws += g_ml[i].ws != 0; v += g_ml[i].vote; }
+    WCHAR s[200]; _snwprintf(s, 200, L"%d entries (%d from the Workshop), %d in the !rtv / !rtg vote.%s", g_nml, ws, v,
+                             added ? L" New server maps were added." : L"");
+    SetWindowTextW(g_mlStat, s);
+}
+static void MlToggle(int row)
+{
+    if (g_mlFilling) return;
+    LVITEMW it = { 0 }; it.mask = LVIF_PARAM; it.iItem = row; SendMessageW(g_mlv, LVM_GETITEMW, 0, (LPARAM)&it);
+    int i = (int)it.lParam; if (i < 0 || i >= g_nml) return;
+    int on = ((UINT)SendMessageW(g_mlv, LVM_GETITEMSTATE, row, LVIS_STATEIMAGEMASK) >> 12) == 2;
+    if (g_ml[i].vote == on) return;
+    g_ml[i].vote = on; MlSave(g_mlRoot);
+}
+typedef struct { unsigned long long id; int mode; } MlReq;
+typedef struct { unsigned long long id; int mode; WCHAR title[128], err[200]; } MlRes;
+static DWORD WINAPI MlLookup(LPVOID p)
+{
+    MlReq q = *(MlReq *)p; free(p);
+    MlRes *r = (MlRes *)calloc(1, sizeof *r); if (!r) return 0;
+    r->id = q.id; r->mode = q.mode;
+    WorkshopTitle(q.id, r->title, 128, r->err, 200);
+    if (!PostMessageW(g_wnd, WM_APP_MAPADD, 0, (LPARAM)r)) free(r);
+    return 0;
+}
+static void MlAdd(void)
+{
+    WCHAR s[512]; GetWindowTextW(g_mlLink, s, 512);
+    unsigned long long id = ParseWorkshopId(s);
+    if (!id) { MessageBoxW(g_wnd, L"Paste a Steam Workshop link (https://steamcommunity.com/sharedfiles/filedetails/?id=...) or just the number.", APP_TITLE, MB_ICONINFORMATION); return; }
+    int mode = (int)SendMessageW(g_mlMode, CB_GETCURSEL, 0, 0); if (mode < 0) mode = 0;
+    MlReq *q = (MlReq *)malloc(sizeof *q); if (!q) return;
+    q->id = id; q->mode = mode;
+    WCHAR st[200]; _snwprintf(st, 200, L"Looking up Workshop item %llu...", id); SetWindowTextW(g_mlStat, st);
+    HANDLE t = CreateThread(NULL, 0, MlLookup, q, 0, NULL); if (t) CloseHandle(t); else free(q);
+}
+static void MlAdded(MlRes *r)
+{
+    if (r->err[0]) { SetWindowTextW(g_mlStat, r->err); MessageBoxW(g_wnd, r->err, APP_TITLE, MB_ICONWARNING); return; }
+    WCHAR root[MAX_PATH]; GetWindowTextW(g_root, root, MAX_PATH);
+    MlLoad(root);
+    int i = MlFind(r->mode, L"", r->id);
+    if (i < 0 && g_nml < 600) { i = g_nml++; memset(&g_ml[i], 0, sizeof g_ml[i]); g_ml[i].mode = r->mode; g_ml[i].ws = r->id; }
+    if (i < 0) return;
+    g_ml[i].vote = 1; wcsncpy(g_ml[i].title, r->title, 127); wcsncpy(g_ml[i].map, r->title, 63);
+    MlSave(root); SetWindowTextW(g_mlLink, L"");
+    MlFill();
+    WCHAR st[300]; _snwprintf(st, 300, L"Added %s (%llu) to %s. The server downloads it from the Workshop the first time it loads.", r->title, r->id, MODEUI[r->mode]);
+    SetWindowTextW(g_mlStat, st);
+}
+static int MlSelected(void)
+{
+    int row = (int)SendMessageW(g_mlv, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED); if (row < 0) return -1;
+    LVITEMW it = { 0 }; it.mask = LVIF_PARAM; it.iItem = row; SendMessageW(g_mlv, LVM_GETITEMW, 0, (LPARAM)&it);
+    return (int)it.lParam;
+}
+static void MlRemove(void)
+{
+    int i = MlSelected(); if (i < 0 || i >= g_nml) return;
+    if (!g_ml[i].ws) { MessageBoxW(g_wnd, L"Maps on the server can't be removed - untick them to leave them out of the vote.", APP_TITLE, MB_ICONINFORMATION); return; }
+    WCHAR q[300]; _snwprintf(q, 300, L"Remove %s from %s?", g_ml[i].title, MODEUI[g_ml[i].mode]);
+    if (MessageBoxW(g_wnd, q, APP_TITLE, MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+    memmove(&g_ml[i], &g_ml[i + 1], (g_nml - i - 1) * sizeof g_ml[0]); g_nml--;
+    MlSave(g_mlRoot); MlFill();
+}
+static void MlOpenPage(void)
+{
+    int i = MlSelected(); if (i < 0 || !g_ml[i].ws) return;
+    WCHAR u[128]; _snwprintf(u, 128, L"https://steamcommunity.com/sharedfiles/filedetails/?id=%llu", g_ml[i].ws);
+    ShellExecuteW(g_wnd, L"open", u, NULL, NULL, SW_SHOWNORMAL);
+}
+
+/* ---- at Start: map list, state for the plugin, the plugin itself */
+static BOOL CopyDirFiles(const WCHAR *src, const WCHAR *dst)
+{
+    WCHAR p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%s\\*", src);
+    WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW(p, &fd); if (h == INVALID_HANDLE_VALUE) return FALSE;
+    SHCreateDirectoryExW(NULL, dst, NULL); BOOL ok = TRUE;
+    do {
+        if (fd.cFileName[0] == L'.') continue;
+        WCHAR a[MAX_PATH], b[MAX_PATH]; _snwprintf(a, MAX_PATH, L"%s\\%s", src, fd.cFileName); _snwprintf(b, MAX_PATH, L"%s\\%s", dst, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ok &= CopyDirFiles(a, b); else ok &= CopyFileW(a, b, FALSE);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h); return ok;
+}
+static void MapsPrepareStart(const Cfg *c)
+{
+    MlLoad(c->root); MlMergeStock(c->root); MlSave(c->root);          /* the plugin reads this file */
+    WCHAR p[MAX_PATH]; MlPath(c->root, L"state.txt", p);
+    FILE *f = _wfopen(p, L"wb"); if (f) { fprintf(f, "mode=%ls\nlauncher=1\n", MODES[c->mode]); fclose(f); }
+    MlPath(c->root, L"switch.txt", p); DeleteFileW(p);
+    int v = 0; for (int i = 0; i < g_nml; i++) v += g_ml[i].mode == c->mode && g_ml[i].vote;
+    Log(L"Maps: %d in the %s vote (Maps tab).", v, MODEUI[c->mode]);
+    if (c->noplug || !HasCss(c->root)) { Log(L"!rtv / !rtg need the plugins (Install plugins, \"Run without plugins\" unticked)."); return; }
+    WCHAR exe[MAX_PATH], src[MAX_PATH], dst[MAX_PATH];
+    GetModuleFileNameW(NULL, exe, MAX_PATH); WCHAR *s = wcsrchr(exe, L'\\'); if (s) *s = 0;
+    _snwprintf(src, MAX_PATH, L"%s\\plugin\\CS2128Vote", exe);
+    _snwprintf(dst, MAX_PATH, L"%s\\game\\csgo\\addons\\counterstrikesharp\\plugins\\CS2128Vote", c->root);
+    if (GetFileAttributesW(src) == INVALID_FILE_ATTRIBUTES) Log(L"WARNING: plugin\\CS2128Vote is missing next to the launcher - !rtv / !rtg are off. Unzip the whole download.");
+    else if (CopyDirFiles(src, dst)) Log(L"!rtv / !rtg plugin (CS2128Vote) in place.");
+    else Log(L"WARNING: could not copy the !rtv / !rtg plugin to %s", dst);
+}
+/* !rtg: the plugin wrote switch.txt and quit the server - take the new mode and map */
+static BOOL TakeSwitch(Cfg *c)
+{
+    WCHAR p[MAX_PATH]; MlPath(c->root, L"switch.txt", p);
+    char *s = ReadFrom(p, 0, NULL); if (!s) return FALSE;
+    DeleteFileW(p);
+    char *f[3] = { s, NULL, NULL }; int n = 1;
+    for (char *q = s; *q && n < 3; q++) if (*q == '\t') { *q = 0; f[n++] = q + 1; }
+    for (char *q = s; *q; q++) if (*q == '\r' || *q == '\n') *q = 0;
+    WCHAR w[64]; MultiByteToWideChar(CP_UTF8, 0, f[0], -1, w, 64);
+    int m = ModeIndexW(w); BOOL ok = FALSE;
+    if (m >= 0 && n == 3) {
+        unsigned long long ws = _strtoui64(f[2], NULL, 10);
+        c->mode = m;
+        if (ws) _snwprintf(c->map, 64, L"%llu", ws); else { MultiByteToWideChar(CP_UTF8, 0, f[1], -1, c->map, 64); c->map[63] = 0; }
+        ok = c->map[0] != 0;
+    }
+    free(s); return ok;
+}
+
 static void FillMapCombos(void)
 {
     WCHAR root[MAX_PATH]; GetWindowTextW(g_root, root, MAX_PATH);
@@ -2362,11 +2672,11 @@ static void SelectAdmin(void)
     SetFlagChecks(g_adm[i].flags); SendMessageW(g_amz, BM_SETCHECK, g_adm[i].mz ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
-static int TabToPage(int t) { return t <= 0 ? 0 : t + 1; }   /* page 1 (old Console) has no tab */
+static int TabToPage(int t) { return t <= 0 ? 0 : t == 1 ? 7 : t; }   /* tab 1 = Maps (page 7); page 1 (old Console) has no tab */
 
 static void ShowPage(int p)
 {
-    for (int k = 0; k < 7; k++) for (int i = 0; i < g_npage[k]; i++) ShowWindow(g_page[k][i], k == p ? SW_SHOW : SW_HIDE);
+    for (int k = 0; k < 8; k++) for (int i = 0; i < g_npage[k]; i++) ShowWindow(g_page[k][i], k == p ? SW_SHOW : SW_HIDE);
     g_curPage = p;
     if (p == 2) PollPlayers();
     if (p == 4) UpdateConnInfo(FALSE);
@@ -2374,6 +2684,7 @@ static void ShowPage(int p)
     if (p == 3) UpdateMapPick();
     if (p == 5) CheckTickRate();
     if (p == 6) LoadAdmins();
+    if (p == 7) MlRefresh(TRUE);
 }
 
 static void AddCol(HWND lv, int i, const WCHAR *t, int w)
@@ -2388,8 +2699,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_mono = CreateFontW(-12, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, FIXED_PITCH, L"Consolas");
         g_tab = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TCS_BUTTONS | TCS_FLATBUTTONS, 8, 6, 600, 26, h, (HMENU)ID_TAB, GetModuleHandleW(NULL), NULL);
         SendMessageW(g_tab, WM_SETFONT, (WPARAM)g_font, TRUE);
-        const WCHAR *tabs[6] = { L"  Server  ", L"  Players  ", L"  Match  ", L"  Connect  ", L"  Info  ", L"  Admins  " };
-        for (int i = 0; i < 6; i++) { TCITEMW ti = { 0 }; ti.mask = TCIF_TEXT; ti.pszText = (WCHAR *)tabs[i]; SendMessageW(g_tab, TCM_INSERTITEMW, i, (LPARAM)&ti); }
+        const WCHAR *tabs[7] = { L"  Server  ", L"  Maps  ", L"  Players  ", L"  Match  ", L"  Connect  ", L"  Info  ", L"  Admins  " };
+        for (int i = 0; i < 7; i++) { TCITEMW ti = { 0 }; ti.mask = TCIF_TEXT; ti.pszText = (WCHAR *)tabs[i]; SendMessageW(g_tab, TCM_INSERTITEMW, i, (LPARAM)&ti); }
 
         /* ---------- page 0: server ---------- */
         g_curPage = 0;
@@ -2568,6 +2879,31 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         SendMessageW(g_alist, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
         AddCol(g_alist, 0, L"Name", 150); AddCol(g_alist, 1, L"SteamID64", 140); AddCol(g_alist, 2, L"MatchZy", 60); AddCol(g_alist, 3, L"Flags", 280);
 
+        /* ---------- page 7: maps ---------- */
+        g_curPage = 7; y = TOP + 4;
+        Mk(h, L"STATIC", L"Add a map: paste its Steam Workshop link, pick the game mode it's for, then Add. Ticked maps are in the !rtv / !rtg vote.", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 0, 10, y, 640, 18, 0);
+        y += 22;
+        g_mlLink = EDT(ID_MLLINK, 10, y, 380, 0);
+        g_mlMode = Mk(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 0, 398, y, 160, 200, ID_MLMODE);
+        for (int i = 0; i < NMODES; i++) SendMessageW(g_mlMode, CB_ADDSTRING, 0, (LPARAM)MODEUI[i]);
+        SendMessageW(g_mlMode, CB_SETCURSEL, MODE_ARENAS, 0);
+        Mk(h, L"BUTTON", L"Add", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 566, y - 1, 84, 24, ID_MLADD);
+        y += 32;
+        LBL(L"Show:", 10, y, 40);
+        g_mlFilter = Mk(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 0, 52, y, 180, 220, ID_MLFILTER);
+        SendMessageW(g_mlFilter, CB_ADDSTRING, 0, (LPARAM)L"All game modes");
+        for (int i = 0; i < NMODES; i++) SendMessageW(g_mlFilter, CB_ADDSTRING, 0, (LPARAM)MODEUI[i]);
+        SendMessageW(g_mlFilter, CB_SETCURSEL, 0, 0);
+        Mk(h, L"BUTTON", L"Remove", WS_TABSTOP, 0, 300, y - 1, 80, 24, ID_MLREMOVE);
+        Mk(h, L"BUTTON", L"Open Workshop page", WS_TABSTOP, 0, 386, y - 1, 140, 24, ID_MLOPEN);
+        Mk(h, L"BUTTON", L"Refresh", WS_TABSTOP, 0, 532, y - 1, 118, 24, ID_MLREFRESH);
+        y += 30;
+        g_mlStat = Mk(h, L"STATIC", L"", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 0, 10, y, 640, 18, ID_MLSTAT);
+        y += 22;
+        g_mlv = Mk(h, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, WS_EX_CLIENTEDGE, 10, y, 640, 360, ID_MLLIST);
+        SendMessageW(g_mlv, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
+        AddCol(g_mlv, 0, L"Map (ticked = in the vote)", 260); AddCol(g_mlv, 1, L"Game mode", 170); AddCol(g_mlv, 2, L"From", 170);
+
         SetWindowPos(g_tab, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         LoadCfgToUi();
         FillMapCombos();
@@ -2586,6 +2922,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         GetWindowRect(g_info, &r); MapWindowPoints(NULL, h, (POINT *)&r, 2); MoveWindow(g_info, 10, r.top, cw - 20, ch - r.top - 10, TRUE);
         GetWindowRect(g_alist, &r); MapWindowPoints(NULL, h, (POINT *)&r, 2); MoveWindow(g_alist, 10, r.top, cw - 20, ch - r.top - 10, TRUE);
         GetWindowRect(g_plist, &r); MapWindowPoints(NULL, h, (POINT *)&r, 2); MoveWindow(g_plist, 10, r.top, cw - 20, ch - r.top - 10, TRUE);
+        GetWindowRect(g_mlv, &r); MapWindowPoints(NULL, h, (POINT *)&r, 2); MoveWindow(g_mlv, 10, r.top, cw - 20, ch - r.top - 10, TRUE);
         return 0;
     }
     case WM_GETMINMAXINFO: ((MINMAXINFO *)l)->ptMinTrackSize.x = 690; ((MINMAXINFO *)l)->ptMinTrackSize.y = 640; return 0;
@@ -2594,6 +2931,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (nh->hwndFrom == g_tab && nh->code == TCN_SELCHANGE) ShowPage(TabToPage((int)SendMessageW(g_tab, TCM_GETCURSEL, 0, 0)));
         if (nh->hwndFrom == g_plist && nh->code == NM_DBLCLK) PostMessageW(h, WM_COMMAND, ID_PPROFILE, 0);
         if (nh->hwndFrom == g_alist && (nh->code == NM_CLICK || nh->code == LVN_ITEMCHANGED)) SelectAdmin();
+        if (nh->hwndFrom == g_mlv && nh->code == LVN_ITEMCHANGED) { NMLISTVIEW *lv = (NMLISTVIEW *)l; if ((lv->uChanged & LVIF_STATE) && ((lv->uNewState ^ lv->uOldState) & LVIS_STATEIMAGEMASK)) MlToggle(lv->iItem); }
+        if (nh->hwndFrom == g_mlv && nh->code == NM_DBLCLK) MlOpenPage();
         return 0;
     }
     case WM_TIMER:
@@ -2644,9 +2983,14 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         case ID_PTEAM2: PlayerToTeam(g_t2); break;
         case ID_PADMIN: { int i = SelectedPlayer(); if (i < 0) break;
             if (!g_pl[i].steamid[0]) { MessageBoxW(h, L"No SteamID for this player - add them on the Admins tab with their profile link.", APP_TITLE, MB_ICONINFORMATION); break; }
-            SendMessageW(g_tab, TCM_SETCURSEL, 5, 0); ShowPage(6);
+            SendMessageW(g_tab, TCM_SETCURSEL, 6, 0); ShowPage(6);
             SetWindowTextW(g_aprof, g_pl[i].steamid); SetWindowTextW(g_aname, g_pl[i].name); SetFocus(g_aflags); break; }
         case ID_AADD: AddAdmin(); break;
+        case ID_MLADD: MlAdd(); break;
+        case ID_MLREMOVE: MlRemove(); break;
+        case ID_MLOPEN: MlOpenPage(); break;
+        case ID_MLREFRESH: MlRefresh(TRUE); break;
+        case ID_MLFILTER: if (HIWORD(w) == CBN_SELCHANGE) MlFill(); break;
         case ID_AREMOVE: RemoveAdmin(); break;
         case ID_ARELOAD: LoadAdmins(); break;
         case ID_RESOLVE: ResolveProfiles(); break;
@@ -2693,6 +3037,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         free(r); return 0;
     }
     case WM_APP_INFO: { WCHAR *s = (WCHAR *)l; SetWindowTextW(g_info, s); free(s); return 0; }
+    case WM_APP_MAPADD: { MlRes *r = (MlRes *)l; MlAdded(r); free(r); return 0; }
+    case WM_APP_CFGRELOAD: LoadCfgToUi(); FillMapCombos(); return 0;
     case WM_APP_EXTIP: { WCHAR *s = (WCHAR *)l; wcsncpy(g_extIp, s, 63); free(s); if (g_curPage == 4) UpdateConnInfo(FALSE); return 0; }
     case WM_APP_PLAYERS: { PlayerMsg *pm = (PlayerMsg *)l; FillPlayers(pm); free(pm); return 0; }
     case WM_APP_RESOLVED: {

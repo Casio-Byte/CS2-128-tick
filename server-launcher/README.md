@@ -43,6 +43,19 @@ Only the plugins the mode needs are loaded. Before every Start, the plugins the 
 
 **Run without plugins** removes Metamod from `gameinfo.gi`, for when a CS2 update breaks CounterStrikeSharp. **Check updates** compares the CS2 build with the latest CounterStrikeSharp release, and the pinned plugin versions with their latest releases.
 
+## Maps, `!rtv` and `!rtg`
+
+**Maps tab.** Paste a Steam Workshop map link (or its number), pick the game mode it's for and click **Add**. The launcher looks the map's name up on Steam and adds it to that mode; the server downloads it from the Workshop the first time it loads. The maps installed on the server are listed too, for every mode they fit (the CS:GO pack's rules): `de_` / `cs_` maps for Competitive, Wingman, Practice and Deathmatch, plus Retakes if Retakes has spawns for the map; `am_` maps for 1v1 Arenas. **Ticked = in the vote.** Untick a map to leave it out; Workshop maps can be removed. Double-click (or **Open Workshop page**) opens a Workshop map in the browser. **Show** filters by mode.
+
+The list is `game\csgo\cfg\cs2launcher\maps.txt`. The launcher's own plugin, **CS2128Vote** (in `plugin\CS2128Vote` next to the exe, copied into the server on every Start), reads it at every map change, so ticks take effect on the next map.
+
+| In chat | |
+|---|---|
+| `!rtv` (or `rtv`, `rock the vote`) | when 60 % of the players have typed it (`cs2l_rtv_ratio`), everyone votes between up to 6 maps of the current mode in the vote, plus "Stay". The winner loads in the same mode. `!unrtv` takes your vote back |
+| `!rtg` (or `rtg`, `rock the gamemode`) | same 60 %. Two votes: first the game mode (every other mode with a map in the vote, plus "Stay"), then the map, only maps of the winning mode. The launcher then **restarts the server in the new mode** (each mode loads different plugins), so players reconnect after about a minute (console: `retry`). `!unrtg` takes your vote back |
+
+Both work in every mode, but never during a live Competitive / Wingman match (MatchZy's ready-up warmup is fine). Voting opens 30 s after a map loads; after a "Stay" result the next vote can start 3 minutes later. Votes are typed `!1`, `!2` … (20 s, `cs2l_vote_time`). `cs2l_rtv_enabled 0` turns both off.
+
 ## Tick
 
 Start patches the server's `engine2.dll`, `server.dll` and `client.dll` to the chosen rate. It also adds `-insecure` and `+sv_fps_max <rate>`, and puts `[128 tick]` in the server name so players can see the rate. Choosing 64 restores the original DLLs, and Install / Update restores 64 tick first.
@@ -63,7 +76,8 @@ The launcher talks to the server over RCON on localhost, with an automatic RCON 
 
 | Tab | What it does |
 |---|---|
-| **Server** | Settings (the map is a dropdown of the maps in `game\csgo\maps`); Install / plugins / firewall / Start / Stop; launcher log |
+| **Server** | Settings (the map is a dropdown of the maps in `game\csgo\maps`, or a Workshop ID); Install / plugins / firewall / Start / Stop; launcher log |
+| **Maps** | The `!rtv` / `!rtg` map list: add Workshop maps for a game mode, tick which maps are in the vote (see [Maps, `!rtv` and `!rtg`](#maps-rtv-and-rtg)) |
 | **Players** | Connected players, refreshed every 15 s via `status_json` (falls back to `status`). Kick, Ban, Bans list, open a Steam profile (or double-click), Make admin, Add to Team 1 / Team 2 for the Match tab. **Change map**: dropdown of installed maps (`changelevel`). Bans are kept in `%LOCALAPPDATA%\CS2-128-tick\bans.txt` (`steamid64\|name\|ip`; delete a line to unban), and banned players are kicked whenever they show up |
 | **Match** | Builds a MatchZy match: team names, players as Steam profiles (one per line: profile link, SteamID64, `STEAM_0:x:y` or custom URL name), players per team, Bo1/Bo2/Bo3/Bo5, sides (knife / team 1 CT / team 2 CT). Maps: **Pick the maps in order** (Map 1–5) or **Veto from the ticked map pool**. **Resolve Steam profiles** turns each line into `SteamID64 Name`. **Load match on server** writes `game\csgo\cs2launcher_match.json` and runs `matchzy_loadmatch`. **End match** sends `css_endmatch`. Needs Competitive or Wingman mode with plugins on |
 | **Connect** | Local IP(s), external IP, port, server / RCON password (Show to reveal), ready-to-copy `connect ip:port; password …` commands and `steam://connect` links for LAN and internet players, plus tick rate, mode and LAN/Internet setting. Also logged on every Start |
@@ -93,6 +107,7 @@ Every Start writes its own log to `%LOCALAPPDATA%\CS2-128-tick\logs\server_<date
 | Launcher log / per-start logs | `%LOCALAPPDATA%\CS2-128-tick\server_launcher.log`, `…\logs\` |
 | Backups of the original DLLs | `%LOCALAPPDATA%\CS2-128-tick\backup\` |
 | Bans | `%LOCALAPPDATA%\CS2-128-tick\bans.txt` |
+| Map list for `!rtv` / `!rtg` | `game\csgo\cfg\cs2launcher\maps.txt` in the server folder (`state.txt` and `switch.txt` there are for the plugin) |
 
 Plugins are downloaded on your PC from their official release pages; nothing from them is stored in this repository.
 
