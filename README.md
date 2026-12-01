@@ -26,12 +26,12 @@ Get the files from [Releases](../../releases):
 | File | Contents |
 |---|---|
 | `CS2-128-Client-Launcher.zip` | `cs2_tick_launcher.exe`, `README.md`, `LICENSE`, `coverage_windows_1420.txt` |
-| `CS2-128-Server-Launcher.zip` | `cs2_server_launcher.exe`, `README.md`, `LICENSE`, `coverage_windows_1420.txt` |
-| `CS2-128-Server-Linux-x86_64.tar.gz` | `cs2-server` (static x86-64 binary), `README.md`, `LICENSE`, `coverage_linux_1420.txt` |
+| `CS2-128-Server-Launcher.zip` | `cs2_server_launcher.exe`, `plugin\CS2128Vote\CS2128Vote.dll` (the `!rtv` / `!rtg` plugin, [source](server-plugin/)), `README.md`, `LICENSE`, `coverage_windows_1420.txt` |
+| `CS2-128-Server-Linux-x86_64.tar.gz` | `cs2-server` (static x86-64 binary), `plugin/CS2128Vote/CS2128Vote.dll`, `README.md`, `LICENSE`, `coverage_linux_1420.txt` |
 | `CS2-128-Tick-Test-Kit.zip` | [test kit](tick-test/README.md): server and client configs, a results sheet and `ticktest_runner.exe` (automatic runs with screenshots and a comparison report) for comparing 64 vs 128 tick |
 | `SHA256SUMS.txt` | SHA-256 of the files above |
 
-Nothing needs installing; each program is a single file with no dependencies (the Linux tool uses `curl`, `tar` and `unzip` for downloads). The `coverage_*.txt` file counts what the patch changes by reason and lists every place it deliberately leaves alone, with the reason.
+Nothing needs installing. Each program is a single file with no dependencies (the Linux tool uses `curl`, `tar` and `unzip` for downloads); the server releases also carry the launchers' own plugin in a `plugin` folder, so keep that folder next to the program. The `coverage_*.txt` file counts what the patch changes by reason and lists every place it deliberately leaves alone, with the reason.
 
 The exes are unsigned and edit game files, so SmartScreen and some antivirus tools may warn about them. You can [build them yourself](#building).
 
@@ -43,18 +43,38 @@ The exes are unsigned and edit game files, so SmartScreen and some antivirus too
 3. Join the server. Every player and the server must use the **same** tick rate.
 
 **Windows server**
-1. Unzip `CS2-128-Server-Launcher.zip` and run `cs2_server_launcher.exe`.
+1. Unzip the whole `CS2-128-Server-Launcher.zip` (keep the `plugin` folder next to the exe) and run `cs2_server_launcher.exe`.
 2. Pick a server folder (or one with existing server files) and click **Install / Update**.
-3. Optional: **Install plugins** (MatchZy for competitive / wingman / practice, Retakes + InstaDefuse, CS2-Deathmatch, K4-Arenas for 1v1).
-4. Pick the mode and tick rate, click **Start**. The **Connect** tab shows what players type to join.
+3. **Install plugins** (MatchZy, Retakes + InstaDefuse, CS2-Deathmatch, K4-Arenas). Needed for every mode except plain CS2 rules, and for `!rtv` / `!rtg`.
+4. Optional: add Steam Workshop maps on the **Maps** tab and tick which maps are in the vote.
+5. Pick the mode and tick rate, click **Start**. The **Connect** tab shows what players type to join.
 
 **Linux server**
 ```sh
 tar xzf CS2-128-Server-Linux-x86_64.tar.gz
 ./cs2-server install                 # SteamCMD + server into ~/cs2-server
-./cs2-server plugins                 # optional
+./cs2-server plugins                 # MatchZy, Retakes, Deathmatch, K4-Arenas (keep plugin/ next to cs2-server for !rtv / !rtg)
+./cs2-server maps add https://steamcommunity.com/sharedfiles/filedetails/?id=<id> arenas   # optional Workshop maps
 ./cs2-server start --tick 128 --mode competitive --map de_mirage
 ```
+
+## Server game modes
+
+Both server tools have the same modes. Only the plugins a mode needs are loaded; the rest are switched off.
+
+| Mode | What you get |
+|---|---|
+| Competitive / Wingman | [MatchZy](https://github.com/shobhit-pathak/MatchZy): ready-up, knife round, pauses; matches can be loaded from the Match tab |
+| Practice | MatchZy practice mode (`.prac`) |
+| Retakes | [Retakes](https://github.com/B3none/cs2-retakes) with [InstaDefuse](https://github.com/B3none/cs2-instadefuse) |
+| Deathmatch | [CS2-Deathmatch](https://github.com/NockyCZ/CS2-Deathmatch) on Valve's Deathmatch rules; expert bots fill the free slots. **AK-47 + Desert Eagle only**, no buy menu, **infinite ammo** |
+| 1v1 Arenas | [K4-Arenas](https://github.com/KitsuneLab-Development/K4-Arenas) ladder with expert bots in empty arenas; needs an `am_` Workshop map. **AK-47 + Desert Eagle** every round, **infinite ammo** |
+
+**Maps.** Add Steam Workshop maps per game mode (Maps tab / `cs2-server maps add`). The server's own maps are listed for every mode they fit; ticked maps are in the vote. A map given as a number (a Workshop ID) loads from the Workshop in any mode.
+
+**`!rtv` and `!rtg`** (the launchers' own plugin, [CS2128Vote](server-plugin/)), with the CS:GO Legacy Server Pack's rules: when 60 % of the players type `!rtv`, everyone votes for the next map of the current mode; `!rtg` votes for another game mode, then a map for it, and the launcher restarts the server in that mode (players reconnect after about a minute). Never during a live competitive / wingman match.
+
+Infinite ammo doesn't use `sv_cheats` (that would unlock noclip and other cheats for everyone): the plugin unlocks only `sv_infinite_ammo`, and only in Deathmatch and 1v1 Arenas.
 
 Each program's README has the full details: [Client Launcher](game-launcher/README.md), [Server Launcher](server-launcher/README.md), [Linux Server](linux-server/README.md).
 
