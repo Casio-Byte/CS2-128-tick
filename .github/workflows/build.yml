@@ -30,8 +30,22 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install MinGW-w64
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 zip
-      - name: Build, test and package
-        run: ./build.sh package
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build, test and package (incl. the !rtv / !rtg and !ws plugins)
+        run: REQUIRE_PLUGIN=1 ./build.sh package
+      - name: Release files contain the plugins
+        run: |
+          for f in plugin/CS2128Vote/CS2128Vote.dll plugin/CS2128Skins/CS2128Skins.dll plugin/CS2128Skins/data/items.json \
+                   plugin/CS2128Skins/data/presets.json plugin/CS2128Skins/data/gamedata.json; do
+            unzip -l dist/release/CS2-128-Server-Launcher.zip | grep -q "$f" || { echo "missing in the Windows zip: $f"; exit 1; }
+            tar -tzf dist/release/CS2-128-Server-Linux-x86_64.tar.gz | grep -q "$f" || { echo "missing in the Linux tar: $f"; exit 1; }
+          done
+      - name: Skins data matches its generator
+        run: |
+          python3 -c "import json; d=json.load(open('server-plugin/CS2128Skins/data/items.json')); assert len(d['skins']) > 2000 and len(d['stickers']) > 10000 and len(d['agents']) > 50, 'items.json looks incomplete'"
+          python3 -c "import json; p=json.load(open('server-plugin/CS2128Skins/data/presets.json'))['presets']; assert len(p) == 9, len(p)"
       - uses: actions/upload-artifact@v5
         with:
           name: release-files
@@ -111,4 +125,16 @@ jobs:
           $B mode retakes
           find "$P" -maxdepth 2 -name 'RetakesPlugin.dll' | grep -v disabled
           find "$P/disabled" -maxdepth 2 -name 'MatchZy.dll' | grep -q .
+          $B mode deathmatch
+          find "$P" -maxdepth 2 -name 'Deathmatch.dll' | grep -v disabled
+          find "$P/disabled" -maxdepth 2 -name 'RetakesPlugin.dll' | grep -q .
+          $B mode arenas
+          find "$P" -maxdepth 2 -name 'K4-Arenas.dll' | grep -v disabled
+          find "$P" -maxdepth 2 -name 'K4-Arenas-Bots.dll' | grep -v disabled
+          find "$P/disabled" -maxdepth 2 -name 'Deathmatch.dll' | grep -q .
+          test -f "$S/game/csgo/addons/counterstrikesharp/shared/K4-ArenaSharedApi/K4-ArenaSharedApi.dll"
+          ! find "$S/game/csgo/addons" -name '__MACOSX' -o -name '._*' | grep -q .
+          $B mode competitive
+          find "$P" -maxdepth 2 -name 'MatchZy.dll' | grep -v disabled
+          test "$(find "$P" -mindepth 1 -maxdepth 1 -type d ! -name disabled | wc -l)" = 1   # only MatchZy loaded
           $B check

@@ -3,8 +3,10 @@
 # Usage: sh cs2server.sh <action> <serverRoot> [arg]
 #   steamcmd <dir>                download SteamCMD (steamcmd_linux.tar.gz) into <dir>
 #   install-plugins <root>        Metamod (latest 2.0), CounterStrikeSharp (latest, linux with runtime),
-#                                 MatchZy 0.9.3, RetakesPlugin 3.1.2, cs2-instadefuse 2.0.0
-#   set-mode <root> <mode>        competitive|wingman|practice|retakes (moves plugins in/out of plugins/disabled)
+#                                 MatchZy 0.9.3, RetakesPlugin 3.1.2, cs2-instadefuse 2.0.0,
+#                                 CS2-Deathmatch (latest), K4-Arenas 2.0.8 (+ its bots add-on)
+#   set-mode <root> <mode>        competitive|wingman|practice|retakes|deathmatch|arenas
+#                                 (moves plugins in/out of plugins/disabled)
 #   metamod <root> on|off         add/remove the Metamod line in gameinfo.gi
 #   check <root>                  CS2 build vs latest CounterStrikeSharp / plugin versions
 #   resolve <text>                Steam profile -> "SteamID64 Name"
@@ -61,10 +63,26 @@ pick_asset() { # json-file include exclude -> url
   done
   die "no asset matching $2 in $(json_tag < "$1"): $(json_urls < "$1" | sed 's#.*/##' | tr '\n' ' ')"
 }
+pick_assets() { # json-file include exclude -> every matching url
+  n=0
+  for u in $(json_urls < "$1"); do
+    a=${u##*/}
+    # shellcheck disable=SC2254
+    case "$a" in $2) ;; *) continue ;; esac
+    # shellcheck disable=SC2254
+    if [ -n "${3:-}" ]; then case "$a" in $3) continue ;; esac; fi
+    printf '%s\n' "$u"; n=$((n + 1))
+  done
+  [ $n -gt 0 ] || die "no asset matching $2 in $(json_tag < "$1"): $(json_urls < "$1" | sed 's#.*/##' | tr '\n' ' ')"
+}
 download() { # url -> path of the downloaded file
   work; d=$(mktemp -d "$WORK/d.XXXX"); n=${1##*/}
   say "  downloading $n" >&2
-  fetch -o "$d/$n" "$1" || die "download failed: $1"
+  i=0   # GitHub's download servers sometimes answer with an odd error (e.g. 618) that curl --retry doesn't retry
+  until fetch -o "$d/$n" "$1"; do
+    i=$((i + 1)); [ $i -lt 4 ] || die "download failed: $1"
+    say "  download failed, retrying in $((i * 5)) s" >&2; sleep $((i * 5))
+  done
   printf '%s\n' "$d/$n"
 }
 extract() { # file -> dir
@@ -74,13 +92,15 @@ extract() { # file -> dir
     *.tar.gz|*.tgz) tar -xzf "$1" -C "$x" || die "could not unpack ${1##*/}" ;;
     *) die "unknown archive ${1##*/}" ;;
   esac
+  rm -rf "$x/__MACOSX"; find "$x" -name '._*' -type f -exec rm -f {} + 2>/dev/null || true   # macOS zip junk
   printf '%s\n' "$x"
 }
 merge() { mkdir -p "$2"; cp -a "$1/." "$2/"; }
 
-# Install a CounterStrikeSharp plugin archive whatever its layout; prints the plugin folder name.
+# Install a CounterStrikeSharp plugin archive whatever its layout; prints the plugin folders it filled
+# (';' between them). dllpattern may be empty for an add-on zip (no main-dll check then).
 install_plugin_zip() { # root file dllpattern
-  x=$(extract "$2"); css=$(cssdir "$1"); cg=$(csgo "$1")
+  x=$(extract "$2"); css=$(cssdir "$1"); cg=$(csgo "$1"); fb=''
   addons=$(find "$x" -maxdepth 3 -type d -name addons | head -1)
   if [ -n "$addons" ]; then
     merge "$addons" "$cg/addons"
@@ -91,15 +111,20 @@ install_plugin_zip() { # root file dllpattern
       p=${plugins%/*}; merge "$p" "$css"
       if [ -d "$p/cfg" ]; then merge "$p/cfg" "$cg/cfg"; rm -rf "$css/cfg"; fi
     else
-      dll=$(find "$x" -type f -name "$3" | head -1); [ -n "$dll" ] || die "no $3 in ${2##*/}"
+      dll=$(find "$x" -type f -name "${3:-*.dll}" | head -1); [ -n "$dll" ] || die "no plugin dll in ${2##*/}"
       dir=${dll%/*}
-      if [ "$dir" = "$x" ]; then n=${dll##*/}; merge "$x" "$css/plugins/${n%.dll}"
-      else merge "$dir" "$css/plugins/${dir##*/}"; fi
+      if [ "$dir" = "$x" ]; then n=${dll##*/}; fb=${n%.dll}; merge "$x" "$css/plugins/$fb"
+      else fb=${dir##*/}; merge "$dir" "$css/plugins/$fb"; fi
     fi
   fi
-  found=$(find "$css/plugins" -mindepth 2 -maxdepth 2 -type f -name "$3" 2>/dev/null | grep -v '/disabled/' | head -1)
-  [ -n "$found" ] || die "installed, but $3 not found under plugins"
-  f=${found%/*}; printf '%s\n' "${f##*/}"
+  if [ -n "$3" ]; then
+    found=$(find "$css/plugins" -mindepth 2 -maxdepth 2 -type f -name "$3" 2>/dev/null | grep -v '/disabled/' | head -1)
+    [ -n "$found" ] || die "installed, but $3 not found under plugins"
+  fi
+  # plugin folders = the folders directly under plugins/ in the archive (or the one made above)
+  out=$(find "$x" -type d -path '*/plugins/*' | awk -F/ '{ for (i = 1; i < NF; i++) if ($i == "plugins") { print $(i + 1); break } }' |
+        grep -v '^disabled$' | sort -u | paste -sd ';' -)
+  printf '%s\n' "${out:-$fb}"
 }
 
 set_metamod() { # root on|off
@@ -117,10 +142,21 @@ set_metamod() { # root on|off
   fi
 }
 
-# name|repo|tag|include|exclude|dll
-PINS='MatchZy|shobhit-pathak/MatchZy|0.9.3|*.zip|*cssharp*|MatchZy.dll
-Retakes|B3none/cs2-retakes|3.1.2|RetakesPlugin*.zip|*no-map-configs*|RetakesPlugin.dll
-InstaDefuse|B3none/cs2-instadefuse|2.0.0|*.zip|*source*|*nstadefuse*.dll'
+# name|repo|tag (empty = latest)|include|exclude|dll|all (1 = every matching zip: K4-Arenas ships plugin, bots add-on, API)
+PINS='MatchZy|shobhit-pathak/MatchZy|0.9.3|*.zip|*cssharp*|MatchZy.dll|0
+Retakes|B3none/cs2-retakes|3.1.2|RetakesPlugin*.zip|*no-map-configs*|RetakesPlugin.dll|0
+InstaDefuse|B3none/cs2-instadefuse|2.0.0|*.zip|*source*|*nstadefuse*.dll|0
+Deathmatch|NockyCZ/CS2-Deathmatch||*.zip|*source*|Deathmatch.dll|1
+K4Arenas|KitsuneLab-Development/K4-Arenas|2.0.8|*.zip|*source*|K4-Arenas.dll|1'
+PLUGIN_KEYS='MatchZy Retakes InstaDefuse Deathmatch K4Arenas'
+mode_plugins() { # mode -> plugins it runs (every other one goes to plugins/disabled)
+  case "$1" in
+    retakes) echo ' Retakes InstaDefuse ' ;;
+    deathmatch) echo ' Deathmatch ' ;;
+    arenas) echo ' K4Arenas ' ;;
+    *) echo ' MatchZy ' ;;
+  esac
+}
 
 install_plugins() {
   need curl tar unzip find
@@ -143,17 +179,31 @@ install_plugins() {
   tag=$(json_tag < "$j"); state_set "$1" counterstrikesharp "$tag"; say "  installed $tag ($(json_date < "$j"))"
   mkdir -p "$(cssdir "$1")/plugins/disabled"
 
-  printf '%s\n' "$PINS" | while IFS='|' read -r k repo tag inc exc dll; do
-    say "$k $tag"
-    cur=$(state_get "$1" "$k.folder")
-    if [ -n "$cur" ] && [ -d "$(cssdir "$1")/plugins/disabled/$cur" ]; then
-      rm -rf "$(cssdir "$1")/plugins/$cur"; mv "$(cssdir "$1")/plugins/disabled/$cur" "$(cssdir "$1")/plugins/$cur"
-    fi
-    j="$WORK/$k.json"; gh_release "$repo" "$tag" > "$j"
-    u=$(pick_asset "$j" "$inc" "$exc"); f=$(download "$u")
-    folder=$(install_plugin_zip "$1" "$f" "$dll")
-    state_set "$1" "$k.folder" "$folder"; state_set "$1" "$k" "$(json_tag < "$j")"
-    say "  installed $(json_tag < "$j") -> plugins/$folder"
+  printf '%s\n' "$PINS" | while IFS='|' read -r k repo tag inc exc dll all; do
+    say "$k ${tag:-(latest)}"
+    # one plugin failing must not stop the others (modes that need it then warn)
+    if ! ( set -e
+      for cur in $(state_get "$1" "$k.folder" | tr ';' ' '); do
+        if [ -d "$(cssdir "$1")/plugins/disabled/$cur" ]; then
+          rm -rf "$(cssdir "$1")/plugins/$cur"; mv "$(cssdir "$1")/plugins/disabled/$cur" "$(cssdir "$1")/plugins/$cur"
+        fi
+      done
+      # set -e does nothing inside "if ! ( ... )", so each step that can fail ends the subshell itself
+      j="$WORK/$k.json"; gh_release "$repo" "$tag" > "$j" || exit 1
+      if [ "$all" = 1 ]; then urls=$(pick_assets "$j" "$inc" "$exc") || exit 1; else urls=$(pick_asset "$j" "$inc" "$exc") || exit 1; fi
+      folders=''
+      for u in $urls; do
+        f=$(download "$u") || exit 1; x=$(extract "$f") || exit 1
+        if [ "$all" = 1 ] && [ -z "$(find "$x" -type f -name "$dll" | head -1)" ]; then d=''; else d=$dll; fi
+        got=$(install_plugin_zip "$1" "$f" "$d") || exit 1
+        for fo in $(printf '%s' "$got" | tr ';' ' '); do
+          case ";$folders;" in *";$fo;"*) ;; *) folders="${folders:+$folders;}$fo" ;; esac
+        done
+      done
+      [ -n "$(find "$(cssdir "$1")/plugins" -mindepth 2 -maxdepth 2 -type f -name "$dll" | grep -v '/disabled/' | head -1)" ] || die "$dll not found after install"
+      state_set "$1" "$k.folder" "$folders" || exit 1; state_set "$1" "$k" "$(json_tag < "$j")" || exit 1
+      say "  installed $(json_tag < "$j") -> plugins/$(printf '%s' "$folders" | sed 's#;#, plugins/#g')"
+    ); then say "  WARNING: $k not installed"; fi
   done
   rf=$(state_get "$1" Retakes.folder)
   if [ -n "$rf" ]; then
@@ -166,15 +216,25 @@ install_plugins() {
 set_mode() { # root mode
   css=$(cssdir "$1")
   [ -d "$css" ] || { say "Plugins not installed; mode $2 uses stock CS2 only"; return 0; }
-  case "$2" in retakes) want=' Retakes InstaDefuse ' ;; *) want=' MatchZy ' ;; esac
+  want=$(mode_plugins "$2")
   dis="$css/plugins/disabled"; mkdir -p "$dis"
-  for k in MatchZy Retakes InstaDefuse; do
-    folder=$(state_get "$1" "$k.folder"); [ -n "$folder" ] || continue
-    on="$css/plugins/$folder"; off="$dis/$folder"
+  for k in $PLUGIN_KEYS; do
+    folders=$(state_get "$1" "$k.folder" | tr ';' ' ')
+    if [ -z "$folders" ]; then
+      case "$want" in *" $k "*) say "  WARNING: $k not installed - run: cs2-server plugins" ;; esac
+      continue
+    fi
+    ok=1
+    for folder in $folders; do
+      on="$css/plugins/$folder"; off="$dis/$folder"
+      case "$want" in
+        *" $k "*) if [ -d "$off" ]; then rm -rf "$on"; mv "$off" "$on"; fi; [ -d "$on" ] || ok=0 ;;
+        *) if [ -d "$on" ]; then rm -rf "$off"; mv "$on" "$off"; fi ;;
+      esac
+    done
     case "$want" in
-      *" $k "*) if [ -d "$off" ]; then rm -rf "$on"; mv "$off" "$on"; fi
-                if [ -d "$on" ]; then say "  $k enabled"; else say "  WARNING: $k not installed"; fi ;;
-      *) if [ -d "$on" ]; then rm -rf "$off"; mv "$on" "$off"; fi; say "  $k disabled" ;;
+      *" $k "*) if [ $ok = 1 ]; then say "  $k enabled"; else say "  WARNING: $k not installed - run: cs2-server plugins"; fi ;;
+      *) say "  $k disabled" ;;
     esac
   done
   say "MODE_OK $2"
@@ -192,9 +252,9 @@ check() {
     say "Latest CounterStrikeSharp: $tag ($(json_date < "$j")); installed: ${inst:-none}"
     if [ -n "$inst" ] && [ "$inst" != "$tag" ]; then say "UPDATE: CounterStrikeSharp $tag is available - run: cs2-server plugins"; fi
   else say "Could not check CounterStrikeSharp"; fi
-  printf '%s\n' "$PINS" | while IFS='|' read -r k repo tag inc exc dll; do
+  printf '%s\n' "$PINS" | while IFS='|' read -r k repo tag inc exc dll all; do
     if l=$(gh_release "$repo" '' 2>/dev/null | json_tag); then
-      note=''; [ "${l#v}" != "$tag" ] && note="  (newer release $l exists; the tool pins $tag)"
+      note=''; [ -n "$tag" ] && [ "${l#v}" != "$tag" ] && note="  (newer release $l exists; the tool pins $tag)"
       say "$k: installed $(state_get "$1" "$k"); latest $l$note"
     else say "$k: could not check"; fi
   done

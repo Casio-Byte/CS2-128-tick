@@ -1,7 +1,7 @@
 /*
  * cs2-server - CS2 dedicated server tool for Linux (headless counterpart of the
  * Windows CS2 Server Launcher): SteamCMD install/update, 64/128/256 tick patch,
- * MatchZy / Retakes + InstaDefuse modes, RCON, players, admins, matches.
+ * MatchZy / Retakes + InstaDefuse / Deathmatch / 1v1 Arenas modes, RCON, players, admins, matches.
  *
  * LAN / -insecure servers only. Never touches official Valve servers.
  *
@@ -11,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <ctype.h>
+#include <ftw.h>
 #include <stdarg.h>
 #include <errno.h>
 #include <signal.h>
@@ -32,11 +35,15 @@
 #define APP_VER "1.0"
 #define PATHN 4096
 
-static const char *MODES[4] = { "competitive", "wingman", "practice", "retakes" };
+#define NMODES 6
+#define MODE_RETAKES 3
+#define MODE_DM 4
+#define MODE_ARENAS 5
+static const char *MODES[NMODES] = { "competitive", "wingman", "practice", "retakes", "deathmatch", "arenas" };
 
 typedef struct {
     char root[PATHN], steamcmd[PATHN];
-    int tick, mode, port, maxpl, lan, noplug;
+    int tick, mode, port, maxpl, lan, noplug, skins;
     char map[128], name[128], pass[128], rcon[128], gslt[128];
 } Cfg;
 
@@ -76,10 +83,10 @@ static void CfgDefaults(Cfg *c)
     const char *h = getenv("HOME"); if (!h || !*h) h = ".";
     snprintf(c->root, PATHN, "%s/cs2-server", h);
     snprintf(c->steamcmd, PATHN, "%s/steamcmd", h);
-    c->tick = 128; c->mode = 0; c->port = 27015; c->maxpl = 10; c->lan = 1;
+    c->tick = 128; c->mode = 0; c->port = 27015; c->maxpl = 10; c->lan = 1; c->skins = 1;
     strcpy(c->map, "de_dust2"); strcpy(c->name, "CS2 LAN server");
 }
-static int ModeIndex(const char *s) { for (int i = 0; i < 4; i++) if (!strcasecmp(s, MODES[i])) return i; return -1; }
+static int ModeIndex(const char *s) { for (int i = 0; i < NMODES; i++) if (!strcasecmp(s, MODES[i])) return i; return -1; }
 
 static int CfgSet(Cfg *c, const char *k, const char *v)
 {
@@ -92,6 +99,7 @@ static int CfgSet(Cfg *c, const char *k, const char *v)
     else if (!strcmp(k, "maxplayers")) { int p = atoi(v); if (p < 1 || p > 64) return 0; c->maxpl = p; }
     else if (!strcmp(k, "lan")) c->lan = atoi(v) != 0 || !strcmp(v, "yes") || !strcmp(v, "true");
     else if (!strcmp(k, "noplugins")) c->noplug = atoi(v) != 0 || !strcmp(v, "yes") || !strcmp(v, "true");
+    else if (!strcmp(k, "skins")) c->skins = atoi(v) != 0 || !strcmp(v, "yes") || !strcmp(v, "true") || !strcmp(v, "on");
     else if (!strcmp(k, "map")) S(map);
     else if (!strcmp(k, "name")) S(name);
     else if (!strcmp(k, "password")) S(pass);
@@ -121,8 +129,8 @@ static void CfgSave(const Cfg *c)
     int fd = open(t, O_WRONLY | O_CREAT | O_TRUNC, 0600); if (fd < 0) Die("cannot write %s: %s", t, strerror(errno));
     FILE *f = fdopen(fd, "w");
     fprintf(f, "# cs2-server settings (contains passwords / GSLT - keep private, never commit)\n");
-    fprintf(f, "root=%s\nsteamcmd=%s\ntick=%d\nmode=%s\nmap=%s\nport=%d\nmaxplayers=%d\nname=%s\nlan=%d\nnoplugins=%d\npassword=%s\nrcon=%s\ngslt=%s\n",
-            c->root, c->steamcmd, c->tick, MODES[c->mode], c->map, c->port, c->maxpl, c->name, c->lan, c->noplug, c->pass, c->rcon, c->gslt);
+    fprintf(f, "root=%s\nsteamcmd=%s\ntick=%d\nmode=%s\nmap=%s\nport=%d\nmaxplayers=%d\nname=%s\nlan=%d\nnoplugins=%d\nskins=%d\npassword=%s\nrcon=%s\ngslt=%s\n",
+            c->root, c->steamcmd, c->tick, MODES[c->mode], c->map, c->port, c->maxpl, c->name, c->lan, c->noplug, c->skins, c->pass, c->rcon, c->gslt);
     fclose(f);
     if (rename(t, g_cfgPath)) Die("cannot write %s: %s", g_cfgPath, strerror(errno));
 }
@@ -172,18 +180,138 @@ static void CsPath(const Cfg *c, const char *rel, char *o) { snprintf(o, PATHN, 
 static int HasServer(const Cfg *c) { char p[PATHN]; CsPath(c, "game/bin/linuxsteamrt64/cs2", p); return tpl_exists(p) && tpl_is_cs2(c->root); }
 static int HasCss(const Cfg *c) { char p[PATHN]; CsPath(c, "game/csgo/addons/counterstrikesharp", p); return IsDir(p); }
 
+/* a map given as a number is a Steam Workshop ID (loaded with +host_workshop_map) */
+static int IsWorkshopId(const char *m)
+{
+    if (!m || !m[0]) return 0;
+    for (const char *q = m; *q; q++) if (*q < '0' || *q > '9') return 0;
+    return 1;
+}
+
 static void WriteModeCfg(const Cfg *c)
 {
     char p[PATHN]; snprintf(p, PATHN, "%s/game/csgo/cfg/cs2launcher_%s.cfg", c->root, MODES[c->mode]);
-    const char *body;
+    const char *body; char buf[2048];
     switch (c->mode) {
     case 0: body = "// CS2 128-Tick - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
     case 1: body = "// CS2 128-Tick - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
     case 2: body = "// CS2 128-Tick - practice (MatchZy practice mode; players can also type .prac)\nmatchzy_autostart_mode 2\nmp_autokick 0\n"; break;
-    default: body = "// CS2 128-Tick - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
+    case MODE_RETAKES: body = "// CS2 128-Tick - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
                     "mp_autokick 0\nsv_allow_votes 0\nbot_quota 0\nbot_kick\n"; break;
+    case MODE_DM:
+        /* expert bots fill every free slot; a joining player takes a bot's place */
+        snprintf(buf, sizeof buf, "// CS2 128-Tick - deathmatch (CS2-Deathmatch plugin + expert bots)\n"
+                 "mp_autokick 0\nsv_allow_votes 0\nmp_autoteambalance 0\nmp_limitteams 0\n"
+                 "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n"
+                 "mp_ct_default_primary weapon_ak47\nmp_t_default_primary weapon_ak47\nmp_ct_default_secondary weapon_deagle\nmp_t_default_secondary weapon_deagle\n"
+                 "mp_death_drop_healthshot 0\nammo_item_limit_healthshot 0\nmp_items_prohibited 57\nmp_weapons_allow_zeus 0\n"
+                 "mp_buy_anywhere 0\nmp_buytime 0\nmp_warmuptime 0\nmp_warmup_end\n",
+                 c->maxpl > 1 ? c->maxpl : 10);
+        body = buf; break;
+    default:
+        /* K4-Arenas writes its own game settings (cfg/K4-Arenas/gameconfig.cfg); its bots add-on puts a bot into an arena without an opponent */
+        body = "// CS2 128-Tick - 1v1 arenas (K4-Arenas + bots add-on; AK-47 + Desert Eagle rounds)\nmp_autokick 0\nsv_allow_votes 0\nbot_difficulty 3\nbot_chatter off\n"
+               "mp_warmuptime 0\nmp_warmup_end\n"; break;
     }
     FILE *f = fopen(p, "wb"); if (f) { fputs(body, f); fclose(f); } else Log("WARNING: cannot write %s (%s)", p, strerror(errno));
+}
+
+/* Deathmatch and 1v1 Arenas: AK-47 + Desert Eagle only. The plugins read these files at load; settings left out keep
+   the plugin's defaults. Written on every start in those modes; a config that was there before is kept once as *.before-launcher */
+static const char DM_WEAPONS_JSON[] =
+"{\n"
+"  \"Gameplay Settings\": {\n"
+"    \"Custom Modes\": true,\n"
+"    \"Random Selection Of Modes\": false,\n"
+"    \"Map Start Custom Mode\": 0,\n"
+"    \"Allow Buymenu\": false\n"
+"  },\n"
+"  \"General Settings\": {\n"
+"    \"Hide New Mode Countdown\": true\n"
+"  },\n"
+"  \"Weapons Restrict\": {\n"
+"    \"Weapons\": {}\n"
+"  },\n"
+"  \"Custom Modes\": {\n"
+"    \"0\": {\n"
+"      \"Name\": \"AK-47 + Desert Eagle\",\n"
+"      \"Interval\": 86400,\n"
+"      \"Armor\": 2,\n"
+"      \"OnlyHS\": false,\n"
+"      \"KnifeDamage\": true,\n"
+"      \"RandomWeapons\": false,\n"
+"      \"CenterMessageText\": \"\",\n"
+"      \"PrimaryWeapons\": [ \"weapon_ak47\" ],\n"
+"      \"SecondaryWeapons\": [ \"weapon_deagle\" ],\n"
+"      \"Utilities\": [],\n"
+"      \"ExecuteCommands\": []\n"
+"    }\n"
+"  },\n"
+"  \"ConfigVersion\": 1\n"
+"}\n";
+static const char K4_WEAPONS_JSON[] =
+"{\n"
+"  \"round-settings\": [\n"
+"    {\n"
+"      \"TranslationName\": \"k4.rounds.rifle\",\n"
+"      \"TeamSize\": 1,\n"
+"      \"PrimaryWeapon\": \"weapon_ak47\",\n"
+"      \"SecondaryWeapon\": \"weapon_deagle\",\n"
+"      \"UsePreferredPrimary\": false,\n"
+"      \"UsePreferredSecondary\": false,\n"
+"      \"Armor\": true,\n"
+"      \"Helmet\": true,\n"
+"      \"EnabledByDefault\": true\n"
+"    }\n"
+"  ],\n"
+"  \"ConfigVersion\": 10\n"
+"}\n";
+/* Deathmatch: the CS2-Deathmatch plugin runs cfg/deathmatch/deathmatch.cfg on every map. Its own default turns sv_cheats on,
+   allows the Zeus and turns infinite ammo off, so the launcher writes this one instead (the old file is kept once as *.before-launcher). */
+static const char DM_GAME_CFG[] =
+"// Written by the CS2 128-Tick Server Launcher on every Deathmatch start.\n"
+"// AK-47 + Desert Eagle only, no healthshots, no Zeus, no grenades. Infinite ammo comes from the CS2128Vote plugin.\n"
+"mp_timelimit 30\nmp_maxrounds 0\nsv_disable_radar 1\nsv_alltalk 1\nmp_warmuptime 0\nmp_freezetime 1\n"
+"mp_death_drop_grenade 0\nmp_death_drop_gun 0\nmp_drop_grenade_enable 0\nmp_death_drop_c4 0\nmp_death_drop_taser 0\n"
+"mp_defuser_allocation 0\nmp_solid_teammates 1\nmp_give_player_c4 0\nmp_playercashawards 0\nmp_teamcashawards 0\n"
+"cash_team_bonus_shorthanded 0\nmp_autokick 0\nmp_match_restart_delay 10\nmp_weapons_allow_zeus 0\n"
+"// no healthshots: none dropped, none carried, none given\n"
+"mp_death_drop_healthshot 0\nammo_item_limit_healthshot 0\nmp_items_prohibited 57\n"
+"mp_t_default_grenades \"\"\nmp_ct_default_grenades \"\"\n"
+"// needed by the Deathmatch plugin\n"
+"mp_max_armor 0\nmp_weapons_allow_typecount -1\nmp_hostages_max 0\nmp_buy_allow_grenades 0\n";
+static void WritePluginCfg(const Cfg *c)
+{
+    if (c->mode == MODE_DM) {
+        char dd[PATHN], dp[PATHN + 32], db[PATHN + 64]; struct stat ds;
+        snprintf(dd, sizeof dd, "%s/game/csgo/cfg/deathmatch", c->root); mkdir(dd, 0755);
+        snprintf(dp, sizeof dp, "%s/deathmatch.cfg", dd); snprintf(db, sizeof db, "%s.before-launcher", dp);
+        if (stat(dp, &ds) == 0 && stat(db, &ds) != 0) rename(dp, db);
+        FILE *g = fopen(dp, "wb");
+        if (g) { fputs(DM_GAME_CFG, g); fclose(g); Log("Deathmatch: no healthshots, no Zeus (cfg/deathmatch/deathmatch.cfg)."); }
+        else Log("WARNING: cannot write %s (%s)", dp, strerror(errno));
+    }
+    const char *dir, *name, *body;
+    if (c->mode == MODE_DM) { dir = "Deathmatch"; name = "Deathmatch.json"; body = DM_WEAPONS_JSON; }
+    else if (c->mode == MODE_ARENAS) { dir = "K4-Arenas"; name = "K4-Arenas.json"; body = K4_WEAPONS_JSON; }
+    else return;
+    char d[PATHN], p[PATHN + 64], bak[PATHN + 96];
+    snprintf(d, sizeof d, "%s/game/csgo/addons/counterstrikesharp/configs/plugins/%s", c->root, dir);
+    snprintf(p, sizeof p, "%s/%s", d, name); snprintf(bak, sizeof bak, "%s.before-launcher", p);
+    char cmd[PATHN + 32];
+    snprintf(cmd, sizeof cmd, "%s/game/csgo/addons/counterstrikesharp/configs", c->root); mkdir(cmd, 0755);
+    snprintf(cmd, sizeof cmd, "%s/game/csgo/addons/counterstrikesharp/configs/plugins", c->root); mkdir(cmd, 0755);
+    mkdir(d, 0755);
+    struct stat st;
+    if (stat(p, &st) == 0 && stat(bak, &st) != 0) {
+        FILE *in = fopen(p, "rb"), *out = in ? fopen(bak, "wb") : NULL; char b[4096]; size_t n;
+        if (in && out) while ((n = fread(b, 1, sizeof b, in)) > 0) fwrite(b, 1, n, out);
+        if (in) fclose(in);
+        if (out) fclose(out);
+    }
+    FILE *f = fopen(p, "wb");
+    if (f) { fputs(body, f); fclose(f); Log("Weapons: AK-47 + Desert Eagle only (%s).", name); }
+    else Log("WARNING: cannot write %s (%s) - the plugin keeps its own weapon settings.", p, strerror(errno));
 }
 
 /* ------------------------------------------------------------ run state (for stop / rcon from another shell) */
@@ -414,18 +542,250 @@ static void ListMaps(const Cfg *c)
     for (int i = 0; i < n; i++) { puts(names[i]); free(names[i]); }
 }
 
+/* ------------------------------------------------------------ map list (!rtv / !rtg), shared with the CS2128Vote plugin
+   game/csgo/cfg/cs2launcher/maps.txt: mode <TAB> map <TAB> workshop id (0 = on the server) <TAB> in vote (1/0) <TAB> title */
+typedef struct { int mode; char map[64]; unsigned long long ws; int vote; char title[128]; } MapEnt;
+static MapEnt g_ml[600]; static int g_nml;
+
+static void MlPath(const Cfg *c, const char *name, char *o) { char rel[96]; snprintf(rel, sizeof rel, "game/csgo/cfg/cs2launcher/%s", name); CsPath(c, rel, o); }
+static void MlLoad(const Cfg *c)
+{
+    g_nml = 0; char p[PATHN]; MlPath(c, "maps.txt", p);
+    FILE *f = fopen(p, "rb"); if (!f) return;
+    char ln[1024];
+    while (fgets(ln, sizeof ln, f) && g_nml < 600) {
+        ln[strcspn(ln, "\r\n")] = 0; if (!ln[0] || ln[0] == '#') continue;
+        char *fl[5] = { ln }; int n = 1;
+        for (char *q = ln; *q && n < 5; q++) if (*q == '\t') { *q = 0; fl[n++] = q + 1; }
+        if (n < 4) continue;
+        int m = ModeIndex(fl[0]); if (m < 0 || !fl[1][0]) continue;
+        MapEnt *e = &g_ml[g_nml++]; memset(e, 0, sizeof *e);
+        e->mode = m; snprintf(e->map, sizeof e->map, "%s", fl[1]); e->ws = strtoull(fl[2], NULL, 10); e->vote = atoi(fl[3]) != 0;
+        if (n > 4) snprintf(e->title, sizeof e->title, "%s", fl[4]);
+    }
+    fclose(f);
+}
+static void MlSave(const Cfg *c)
+{
+    char d[PATHN], p[PATHN]; CsPath(c, "game/csgo/cfg/cs2launcher", d); mkdir(d, 0755); MlPath(c, "maps.txt", p);
+    FILE *f = fopen(p, "wb"); if (!f) { Log("WARNING: cannot write %s (%s)", p, strerror(errno)); return; }
+    fputs("# CS2 128-Tick Server Launcher map list. mode<TAB>map<TAB>workshop id (0 = on the server)<TAB>in vote<TAB>title\n", f);
+    for (int i = 0; i < g_nml; i++) fprintf(f, "%s\t%s\t%llu\t%d\t%s\n", MODES[g_ml[i].mode], g_ml[i].map, g_ml[i].ws, g_ml[i].vote, g_ml[i].title);
+    fclose(f);
+}
+static int MlFind(int mode, const char *map, unsigned long long ws)
+{
+    for (int i = 0; i < g_nml; i++)
+        if (g_ml[i].mode == mode && (ws ? g_ml[i].ws == ws : (!g_ml[i].ws && !strcasecmp(g_ml[i].map, map)))) return i;
+    return -1;
+}
+static int FindFileDepth(const char *dir, const char *name, int depth)
+{
+    char p[PATHN + 300]; snprintf(p, sizeof p, "%s/%s", dir, name);
+    if (access(p, F_OK) == 0) return 1;
+    if (depth <= 0) return 0;
+    DIR *d = opendir(dir); if (!d) return 0;
+    struct dirent *e; int ok = 0;
+    while (!ok && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        if (IsDir(p)) ok = FindFileDepth(p, name, depth - 1);
+    }
+    closedir(d); return ok;
+}
+/* the server's own maps, for every mode they fit (CS:GO pack rules); returns how many were new */
+static int MlMergeStock(const Cfg *c)
+{
+    char p[PATHN], rk[PATHN]; CsPath(c, "game/csgo/maps", p); CsPath(c, "game/csgo/addons/counterstrikesharp/plugins", rk);
+    DIR *d = opendir(p); if (!d) return 0;
+    struct dirent *e; int added = 0;
+    while ((e = readdir(d))) {
+        size_t L = strlen(e->d_name);
+        if (L < 5 || strcmp(e->d_name + L - 4, ".vpk")) continue;
+        char nm[64]; snprintf(nm, sizeof nm, "%.*s", (int)(L - 4), e->d_name);
+        if (!MapOk(nm)) continue;
+        size_t n2 = strlen(nm); if (n2 > 4 && nm[n2 - 4] == '_' && isdigit((unsigned char)nm[n2 - 3]) && isdigit((unsigned char)nm[n2 - 2]) && isdigit((unsigned char)nm[n2 - 1])) continue;
+        int modes[NMODES], k = 0;
+        if (!strncasecmp(nm, "am_", 3)) modes[k++] = MODE_ARENAS;
+        else if (!strncasecmp(nm, "de_", 3) || !strncasecmp(nm, "cs_", 3)) {
+            modes[k++] = 0; modes[k++] = 1; modes[k++] = 2; modes[k++] = MODE_DM;
+            char js[80]; snprintf(js, sizeof js, "%s.json", nm);
+            if (FindFileDepth(rk, js, 4)) modes[k++] = MODE_RETAKES;   /* Retakes needs spawns for the map */
+        }
+        for (int j = 0; j < k; j++)
+            if (MlFind(modes[j], nm, 0) < 0 && g_nml < 600) {
+                MapEnt *m = &g_ml[g_nml++]; memset(m, 0, sizeof *m);
+                m->mode = modes[j]; snprintf(m->map, sizeof m->map, "%s", nm); m->vote = 1; added++;
+            }
+    }
+    closedir(d); return added;
+}
+static unsigned long long ParseWorkshopId(const char *s)
+{
+    const char *q = strstr(s, "id="); q = q ? q + 3 : s;
+    return isdigit((unsigned char)*q) ? strtoull(q, NULL, 10) : 0;
+}
+/* Steam Workshop title (no API key needed); 0 and a message on failure */
+static int WorkshopTitle(unsigned long long id, char *title, size_t n, char *err, size_t en)
+{
+    char cmd[300];
+    snprintf(cmd, sizeof cmd, "curl -fsS --max-time 20 -d itemcount=1 -d 'publishedfileids[0]=%llu' "
+                              "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/ 2>&1", id);
+    FILE *p = popen(cmd, "r"); if (!p) { snprintf(err, en, "cannot run curl"); return 0; }
+    static char buf[65536]; size_t tot = fread(buf, 1, sizeof buf - 1, p); buf[tot] = 0; pclose(p);
+    char *r = strstr(buf, "\"result\":"), *t = strstr(buf, "\"title\":\""), *a = strstr(buf, "\"consumer_app_id\":");
+    if (!r) { snprintf(err, en, "could not reach the Steam Workshop: %.200s", buf); return 0; }
+    if (atoi(r + 9) != 1 || !t) { snprintf(err, en, "Workshop item %llu not found (or not public)", id); return 0; }
+    if (a && atoi(a + 18) != 730) { snprintf(err, en, "Workshop item %llu is not a Counter-Strike 2 item (app %d)", id, atoi(a + 18)); return 0; }
+    size_t k = 0; t += 9;
+    while (*t && *t != '"' && k + 4 < n) {
+        if (*t == '\\' && t[1]) {
+            t++;
+            if (*t == 'u' && isxdigit((unsigned char)t[1])) {
+                char hx[5] = { t[1], t[2], t[3], t[4], 0 }; unsigned v = (unsigned)strtoul(hx, NULL, 16); t += 5;
+                if (v < 0x80) title[k++] = (char)v;
+                else if (v < 0x800) { title[k++] = (char)(0xC0 | v >> 6); title[k++] = (char)(0x80 | (v & 63)); }
+                else { title[k++] = (char)(0xE0 | v >> 12); title[k++] = (char)(0x80 | ((v >> 6) & 63)); title[k++] = (char)(0x80 | (v & 63)); }
+                continue;
+            }
+        }
+        title[k++] = *t++;
+    }
+    title[k] = 0;
+    for (char *q = title; *q; q++) if (*q == '\t' || *q == '\r' || *q == '\n') *q = ' ';
+    if (!title[0]) { snprintf(err, en, "Workshop item %llu has no title", id); return 0; }
+    return 1;
+}
+
+/* at start: map list, state for the plugin, the plugin itself (plugin/CS2128Vote next to this program) */
+static int RmTreeCb(const char *p, const struct stat *sb, int fl, struct FTW *fw) { (void)sb; (void)fl; (void)fw; return remove(p); }
+static void RmTree(const char *p) { nftw(p, RmTreeCb, 16, FTW_DEPTH | FTW_PHYS); }
+static int CopyTree(const char *src, const char *dst)
+{
+    DIR *d = opendir(src); if (!d) return 0;
+    mkdir(dst, 0755); struct dirent *e; int ok = 1;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char a[PATHN + 300], b[PATHN + 300]; snprintf(a, sizeof a, "%s/%s", src, e->d_name); snprintf(b, sizeof b, "%s/%s", dst, e->d_name);
+        if (IsDir(a)) { ok &= CopyTree(a, b); continue; }
+        FILE *in = fopen(a, "rb"), *out = in ? fopen(b, "wb") : NULL; char buf[8192]; size_t n;
+        if (!in || !out) ok = 0;
+        else while ((n = fread(buf, 1, sizeof buf, in)) > 0) if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
+        if (in) fclose(in);
+        if (out) fclose(out);
+    }
+    closedir(d); return ok;
+}
+static void MapsPrepareStart(const Cfg *c)
+{
+    MlLoad(c); MlMergeStock(c); MlSave(c);
+    char p[PATHN]; MlPath(c, "state.txt", p);
+    FILE *f = fopen(p, "wb"); if (f) { fprintf(f, "mode=%s\nlauncher=1\n", MODES[c->mode]); fclose(f); }
+    MlPath(c, "switch.txt", p); unlink(p);
+    int v = 0; for (int i = 0; i < g_nml; i++) v += g_ml[i].mode == c->mode && g_ml[i].vote;
+    Log("Maps: %d in the %s vote (cs2-server maps).", v, MODES[c->mode]);
+    if (c->noplug || !HasCss(c)) { Log("!rtv / !rtg need the plugins (cs2-server plugins, no --noplugins)."); return; }
+    char exe[PATHN]; ssize_t L = readlink("/proc/self/exe", exe, sizeof exe - 1); if (L <= 0) return; exe[L] = 0;
+    char *s = strrchr(exe, '/'); if (s) *s = 0;
+    char src[PATHN + 32], dst[PATHN]; snprintf(src, sizeof src, "%s/plugin/CS2128Vote", exe);
+    CsPath(c, "game/csgo/addons/counterstrikesharp/plugins/CS2128Vote", dst);
+    if (!IsDir(src)) Log("WARNING: plugin/CS2128Vote is missing next to cs2-server - !rtv / !rtg are off. Unpack the whole download.");
+    else if (CopyTree(src, dst)) Log("!rtv / !rtg plugin (CS2128Vote) in place.");
+    else Log("WARNING: could not copy the !rtv / !rtg plugin to %s", dst);
+    /* skins: copied when on; when off the plugin folder is removed (players' saved loadouts in configs/plugins/CS2128Skins stay) */
+    snprintf(src, sizeof src, "%s/plugin/CS2128Skins", exe);
+    CsPath(c, "game/csgo/addons/counterstrikesharp/plugins/CS2128Skins", dst);
+    if (!c->skins) {
+        if (IsDir(dst)) { RmTree(dst); Log("Skins plugin off (skins=0) - removed from the server."); }
+    }
+    else if (!IsDir(src)) Log("WARNING: plugin/CS2128Skins is missing next to cs2-server - !ws skins are off. Unpack the whole download.");
+    else if (CopyTree(src, dst)) Log("!ws skins plugin (CS2128Skins) in place - LAN / -insecure use only (Valve's rules: a GSLT can be banned for skin plugins).");
+    else Log("WARNING: could not copy the skins plugin to %s", dst);
+}
+/* !rtg: the plugin wrote switch.txt and quit the server */
+static int TakeSwitch(Cfg *c)
+{
+    char p[PATHN]; MlPath(c, "switch.txt", p);
+    FILE *f = fopen(p, "rb"); if (!f) return 0;
+    char ln[512] = ""; if (!fgets(ln, sizeof ln, f)) ln[0] = 0; fclose(f); unlink(p);
+    ln[strcspn(ln, "\r\n")] = 0;
+    char *fl[3] = { ln }; int n = 1;
+    for (char *q = ln; *q && n < 3; q++) if (*q == '\t') { *q = 0; fl[n++] = q + 1; }
+    int m = n == 3 ? ModeIndex(fl[0]) : -1; if (m < 0) return 0;
+    unsigned long long ws = strtoull(fl[2], NULL, 10);
+    c->mode = m;
+    if (ws) snprintf(c->map, sizeof c->map, "%llu", ws); else snprintf(c->map, sizeof c->map, "%s", fl[1]);
+    return c->map[0] != 0;
+}
+
+/* cs2-server maps ... */
+static int CmdMaps(Cfg *c, int argc, char **argv, int ai)
+{
+    const char *sub = ai < argc ? argv[ai++] : "list";
+    if (!strcmp(sub, "server")) { ListMaps(c); return 0; }
+    MlLoad(c);
+    { char mp[PATHN]; CsPath(c, "game/csgo/maps", mp); if (IsDir(mp) && MlMergeStock(c)) MlSave(c); }
+    if (!strcmp(sub, "list")) {
+        int flt = ai < argc ? ModeIndex(argv[ai]) : -1;
+        printf("%-4s %-12s %-34s %s\n", "vote", "mode", "map", "from");
+        for (int pass = 0; pass < 2; pass++)
+            for (int i = 0; i < g_nml; i++) {
+                if ((pass == 0) != (g_ml[i].ws != 0) || (flt >= 0 && g_ml[i].mode != flt)) continue;
+                char from[40]; if (g_ml[i].ws) snprintf(from, sizeof from, "Workshop %llu", g_ml[i].ws); else snprintf(from, sizeof from, "server");
+                printf("%-4s %-12s %-34s %s\n", g_ml[i].vote ? "[x]" : "[ ]", MODES[g_ml[i].mode], g_ml[i].ws && g_ml[i].title[0] ? g_ml[i].title : g_ml[i].map, from);
+            }
+        return 0;
+    }
+    if (!strcmp(sub, "add")) {
+        if (ai + 1 >= argc) Die("usage: maps add <Workshop link or ID> <mode>");
+        unsigned long long id = ParseWorkshopId(argv[ai]); int m = ModeIndex(argv[ai + 1]);
+        if (!id) Die("not a Workshop link or ID: %s", argv[ai]);
+        if (m < 0) Die("unknown mode %s (competitive|wingman|practice|retakes|deathmatch|arenas)", argv[ai + 1]);
+        char title[128], err[300];
+        if (!WorkshopTitle(id, title, sizeof title, err, sizeof err)) Die("%s", err);
+        int i = MlFind(m, "", id);
+        if (i < 0) { if (g_nml >= 600) Die("map list full"); i = g_nml++; memset(&g_ml[i], 0, sizeof g_ml[i]); g_ml[i].mode = m; g_ml[i].ws = id; }
+        g_ml[i].vote = 1; snprintf(g_ml[i].title, sizeof g_ml[i].title, "%s", title); snprintf(g_ml[i].map, sizeof g_ml[i].map, "%s", title);
+        MlSave(c);
+        printf("Added %s (%llu) to %s. The server downloads it from the Workshop the first time it loads.\n", title, id, MODES[m]);
+        return 0;
+    }
+    if (!strcmp(sub, "remove") || !strcmp(sub, "vote")) {
+        int isVote = !strcmp(sub, "vote");
+        if (ai >= argc || (isVote && ai + 1 >= argc)) Die(isVote ? "usage: maps vote <map or Workshop ID> on|off [mode]" : "usage: maps remove <Workshop ID> [mode]");
+        unsigned long long id = ParseWorkshopId(argv[ai]);
+        int on = isVote ? (!strcmp(argv[ai + 1], "on") || !strcmp(argv[ai + 1], "1")) : 0;
+        if (isVote && !on && strcmp(argv[ai + 1], "off") && strcmp(argv[ai + 1], "0")) Die("use on or off");
+        int m = ai + (isVote ? 2 : 1) < argc ? ModeIndex(argv[ai + (isVote ? 2 : 1)]) : -1;
+        int hit = 0;
+        for (int i = 0; i < g_nml; i++) {
+            if (m >= 0 && g_ml[i].mode != m) continue;
+            if (!(id ? g_ml[i].ws == id : !strcasecmp(g_ml[i].map, argv[ai]))) continue;
+            if (isVote) { g_ml[i].vote = on; hit++; continue; }
+            if (!g_ml[i].ws) Die("maps on the server can't be removed - use: maps vote %s off", g_ml[i].map);
+            memmove(&g_ml[i], &g_ml[i + 1], (g_nml - i - 1) * sizeof g_ml[0]); g_nml--; i--; hit++;
+        }
+        if (!hit) Die("no such map in the list (see: cs2-server maps list)");
+        MlSave(c); printf("%s %d entr%s.\n", isVote ? (on ? "Put in the vote:" : "Left out of the vote:") : "Removed", hit, hit == 1 ? "y" : "ies");
+        return 0;
+    }
+    Die("usage: maps [list [mode] | add <link|id> <mode> | remove <id> [mode] | vote <map|id> on|off [mode] | server]");
+    return 1;
+}
+
 /* ------------------------------------------------------------ server start */
 static void BuildArgv(const Cfg *c, char **av, char store[][512], int *ac)
 {
     int n = 0, k = 0;
 #define A(...) do { snprintf(store[k], 512, __VA_ARGS__); av[n++] = store[k++]; } while (0)
-    static const int gt[4] = { 0, 0, 0, 0 }, gm[4] = { 1, 2, 1, 1 };
+    /* deathmatch = Valve's Deathmatch (game_type 1, game_mode 2), which the Deathmatch plugin builds on; arenas = competitive rules */
+    static const int gt[NMODES] = { 0, 0, 0, 0, 1, 0 }, gm[NMODES] = { 1, 2, 1, 1, 2, 1 };
     char host[200];
     if (c->tick > 64) snprintf(host, sizeof host, "%s [%d tick]", c->name, c->tick); else snprintf(host, sizeof host, "%s", c->name);
     A("./cs2.sh"); A("-dedicated"); A("-insecure"); A("-console"); A("-usercon");
     A("-port"); A("%d", c->port); A("-maxplayers"); A("%d", c->maxpl);
     A("+game_type"); A("%d", gt[c->mode]); A("+game_mode"); A("%d", gm[c->mode]);
-    A("+map"); A("%s", c->map[0] ? c->map : "de_dust2");
+    A(IsWorkshopId(c->map) ? "+host_workshop_map" : "+map"); A("%s", c->map[0] ? c->map : "de_dust2");
     A("+hostname"); A("%s", host);
     A("+sv_fps_max"); A("%d", c->tick == 64 ? 0 : c->tick);
     if (c->pass[0]) { A("+sv_password"); A("%s", c->pass); }
@@ -492,8 +852,13 @@ static int CmdStart(Cfg *c)
     /* plugins / mode */
     if (c->noplug) { if (HasCss(c)) RunHelper("metamod", c->root, "off"); }
     else if (HasCss(c)) { RunHelper("metamod", c->root, "on"); RunHelper("set-mode", c->root, MODES[c->mode]); }
-    else Log("Plugins are not installed (cs2-server plugins) - running stock CS2 rules for %s.", MODES[c->mode]);
+    else Log("Plugins are not installed (cs2-server plugins) - running stock CS2 rules for %s.%s", MODES[c->mode],
+             c->mode >= MODE_RETAKES ? " WARNING: this mode needs the plugins." : "");
+    if (c->mode == MODE_ARENAS && !IsWorkshopId(c->map))
+        Log("Note: arenas needs an arena map (am_...) for more than one pair: set the map to its Workshop ID (cs2-server config set map <id>).");
     WriteModeCfg(c);
+    WritePluginCfg(c);
+    MapsPrepareStart(c);
 
     /* tick */
     if (c->tick > 64) {
@@ -539,6 +904,15 @@ static int CmdStart(Cfg *c)
         }
         g_child = 0;
         if (g_stop) { Log("Server stopped."); break; }
+        if (TakeSwitch(c)) {
+            /* !rtg: the players voted for another game mode; restart the server in it */
+            Log("!rtg vote: restarting in %s on %s.", MODES[c->mode], c->map);
+            CfgSave(c);
+            if (HasCss(c) && !c->noplug) RunHelper("set-mode", c->root, MODES[c->mode]);
+            WriteModeCfg(c); WritePluginCfg(c); MapsPrepareStart(c);
+            BuildArgv(c, av, store, &ac); ShownArgs(av, shown, sizeof shown);
+            continue;
+        }
         if (WIFSIGNALED(st)) Log("Server exited unexpectedly after %ld s: killed by signal %d (%s).", (long)(time(NULL) - t0), WTERMSIG(st), strsignal(WTERMSIG(st)));
         else Log("Server exited unexpectedly after %ld s: exit code %d.", (long)(time(NULL) - t0), WEXITSTATUS(st));
         time_t now = time(NULL); crashes[nc++ % 5] = now;
@@ -648,15 +1022,20 @@ static void Usage(void)
 "Usage: cs2-server [--config FILE] <command> [options]\n\n"
 "Setup\n"
 "  config show | config set <key> <value>   keys: root steamcmd tick mode map port maxplayers\n"
-"                                            name lan noplugins password rcon gslt\n"
+"                                            name lan noplugins skins password rcon gslt\n"
 "  install                     SteamCMD install / update of the server (restores 64 tick first)\n"
 "  plugins                     Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0\n"
+"                              CS2-Deathmatch (latest), K4-Arenas 2.0.8 + bots add-on\n"
 "  check                       server build and plugin versions vs latest\n"
-"  mode <competitive|wingman|practice|retakes>\n"
+"  mode <competitive|wingman|practice|retakes|deathmatch|arenas>\n"
+"                              deathmatch: CS2-Deathmatch plugin + expert bots filling the free slots\n"
+"                              deathmatch and arenas: AK-47 + Desert Eagle only\n"
+"                              arenas: K4-Arenas 1v1 ladder (+ bots); use an am_ map: --map <Workshop ID>\n"
 "Run\n"
 "  start [options]             run in the foreground (use tmux/screen or 'systemd'); restores 64 on exit\n"
 "     --tick 64|128|256 --mode M --map M --port N --maxplayers N --name S --password S\n"
-"     --rcon S --lan | --internet --gslt TOKEN --noplugins      (options are saved)\n"
+"     --rcon S --lan | --internet --gslt TOKEN --noplugins\n"
+"     --skins | --noskins     !ws skins plugin on (default) / off  (options are saved)\n"
 "  stop                        stop the server started with 'start'\n"
 "  status                      running state, tick state of the server files, plugins\n"
 "  systemd                     print a systemd service unit for this user and config\n"
@@ -669,7 +1048,12 @@ static void Usage(void)
 "  players                     status\n"
 "  kick <userid> [reason]\n"
 "  ban <profile> / unban <profile> / bans   banned players are kicked on sight\n"
-"  map <name> | maps           changelevel / list installed maps\n"
+"  map <name>                  changelevel\n"
+"  maps [list [mode]]          the !rtv / !rtg map list ([x] = in the vote)\n"
+"  maps add <link|id> <mode>   add a Steam Workshop map for a game mode\n"
+"  maps remove <id> [mode]     remove a Workshop map\n"
+"  maps vote <map|id> on|off [mode]   put a map in / leave it out of the vote\n"
+"  maps server                 list the maps installed on the server\n"
 "  match <file.json>           load a MatchZy match file (matchzy_loadmatch)\n"
 "  endmatch                    css_endmatch\n"
 "  admins [list] | admins add <profile> [flags] [--matchzy] | admins remove <profile>\n"
@@ -681,8 +1065,8 @@ static void Usage(void)
 
 static void PrintCfg(const Cfg *c)
 {
-    printf("root=%s\nsteamcmd=%s\ntick=%d\nmode=%s\nmap=%s\nport=%d\nmaxplayers=%d\nname=%s\nlan=%d\nnoplugins=%d\npassword=%s\nrcon=%s\ngslt=%s\n",
-           c->root, c->steamcmd, c->tick, MODES[c->mode], c->map, c->port, c->maxpl, c->name, c->lan, c->noplug,
+    printf("root=%s\nsteamcmd=%s\ntick=%d\nmode=%s\nmap=%s\nport=%d\nmaxplayers=%d\nname=%s\nlan=%d\nnoplugins=%d\nskins=%d\npassword=%s\nrcon=%s\ngslt=%s\n",
+           c->root, c->steamcmd, c->tick, MODES[c->mode], c->map, c->port, c->maxpl, c->name, c->lan, c->noplug, c->skins,
            c->pass[0] ? "****" : "", c->rcon[0] ? "****" : "(automatic)", c->gslt[0] ? "****" : "");
 }
 
@@ -695,6 +1079,8 @@ static void ApplyOpts(Cfg *c, int argc, char **argv, int from)
         if (!strcmp(a, "--internet")) { c->lan = 0; continue; }
         if (!strcmp(a, "--noplugins")) { c->noplug = 1; continue; }
         if (!strcmp(a, "--plugins")) { c->noplug = 0; continue; }
+        if (!strcmp(a, "--skins")) { c->skins = 1; continue; }
+        if (!strcmp(a, "--noskins")) { c->skins = 0; continue; }
         if (strncmp(a, "--", 2) || i + 1 >= argc) Die("unknown option '%s' (see cs2-server help)", a);
         const char *k = a + 2, *v = argv[++i];
         if (!strcmp(k, "pass")) k = "password";
@@ -727,7 +1113,7 @@ int main(int argc, char **argv)
     }
     if (!strcmp(cmd, "check")) return RunHelper("check", c.root, NULL);
     if (!strcmp(cmd, "mode")) {
-        if (ai >= argc || ModeIndex(argv[ai]) < 0) Die("usage: mode competitive|wingman|practice|retakes");
+        if (ai >= argc || ModeIndex(argv[ai]) < 0) Die("usage: mode competitive|wingman|practice|retakes|deathmatch|arenas");
         c.mode = ModeIndex(argv[ai]); CfgSave(&c);
         int r = RunHelper("set-mode", c.root, MODES[c.mode]);
         RunState rs; if (StateRead(&rs)) printf("Restart the server for the mode change to take effect.\n");
@@ -770,7 +1156,7 @@ int main(int argc, char **argv)
                "[Install]\nWantedBy=multi-user.target\n", u ? u : "cs2", self, g_cfgPath);
         return 0;
     }
-    if (!strcmp(cmd, "maps")) { ListMaps(&c); return 0; }
+    if (!strcmp(cmd, "maps")) return CmdMaps(&c, argc, argv, ai);
     if (!strcmp(cmd, "connect")) { CmdConnect(&c); return 0; }
     if (!strcmp(cmd, "admins")) {
         AdminsLoad(&c);

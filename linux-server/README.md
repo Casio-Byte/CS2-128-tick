@@ -1,6 +1,6 @@
 # CS2 128-Tick Linux Server (`cs2-server`) 1.0
 
-Command-line tool for a CS2 dedicated server on Linux: the Linux counterpart of the Windows Server Launcher, as one static x86-64 binary. It handles SteamCMD install and updates, the 64 / 128 / 256 tick patch, MatchZy / Retakes + InstaDefuse modes, RCON, players, admins and matches.
+Command-line tool for a CS2 dedicated server on Linux: the Linux counterpart of the Windows Server Launcher, as one static x86-64 binary. It handles SteamCMD install and updates, the 64 / 128 / 256 tick patch, MatchZy / Retakes + InstaDefuse / Deathmatch / 1v1 Arenas modes, RCON, players, admins and matches.
 
 > [!WARNING]
 > LAN / `-insecure` servers only. Never anything that touches official Valve or VAC servers. Players must use the Client Launcher at the **same** tick rate.
@@ -29,7 +29,8 @@ Any other build is refused with nothing changed, and `--tick 64` always works. *
 
 ```sh
 ./cs2-server install                   # SteamCMD into ~/steamcmd, server into ~/cs2-server (~35 GB)
-./cs2-server plugins                   # Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0
+./cs2-server plugins                   # Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0,
+                                       # CS2-Deathmatch (latest), K4-Arenas 2.0.8 + bots add-on
 ./cs2-server start --tick 128 --mode competitive --map de_mirage --password secret
 ```
 
@@ -39,11 +40,13 @@ Any other build is refused with nothing changed, and `--tick 64` always works. *
 
 | | |
 |---|---|
-| `config show` / `config set <key> <value>` | keys: root, steamcmd, tick, mode, map, port, maxplayers, name, lan, noplugins, password, rcon, gslt |
+| `config show` / `config set <key> <value>` | keys: root, steamcmd, tick, mode, map, port, maxplayers, name, lan, noplugins, skins, password, rcon, gslt |
 | `install` | SteamCMD install / update (app 730), restores 64 tick first, copies `steamclient.so` to `~/.steam/sdk64` |
 | `plugins`, `check` | install or update plugins / compare installed versions with the latest |
-| `mode competitive\|wingman\|practice\|retakes` | MatchZy modes, or Retakes + InstaDefuse; never both active |
-| `start [--tick --mode --map --port --maxplayers --name --password --rcon --lan\|--internet --gslt --noplugins]` | options are saved |
+| `mode competitive\|wingman\|practice\|retakes\|deathmatch\|arenas` | only the plugins of the mode are loaded. `deathmatch`: CS2-Deathmatch with expert bots filling the free slots. `arenas`: K4-Arenas 1v1 ladder with bots. Both: AK-47 + Desert Eagle only, infinite ammo; deathmatch also has no healthshots, no Zeus and no grenades (`cfg/deathmatch/deathmatch.cfg` is written on every deathmatch start) (from the CS2128Vote plugin, without `sv_cheats`) (the plugin's settings file is written on every start; an earlier one is kept once as `*.before-launcher`). `arenas` needs an `am_` Workshop map: `--map <Workshop ID>` (a numeric map is loaded with `+host_workshop_map`) |
+| `start [--tick --mode --map --port --maxplayers --name --password --rcon --lan\|--internet --gslt --noplugins --skins\|--noskins]` | options are saved |
+| `maps [list [mode]]`, `maps add <link\|id> <mode>`, `maps remove <id>`, `maps vote <map\|id> on\|off [mode]`, `maps server` | the `!rtv` / `!rtg` map list (`[x]` = in the vote): Steam Workshop maps per game mode plus the server's own maps for every mode they fit. Stored in `game/csgo/cfg/cs2launcher/maps.txt`; the CS2128Vote plugin (in `plugin/CS2128Vote` next to `cs2-server`, copied in on every start) reads it at every map change. In chat: `!rtv` (map vote in the current mode) and `!rtg` (game mode vote, then map vote; the server restarts in the new mode), 60 % of the players, not during a live competitive / wingman match. See the [Windows README](../server-launcher/README.md#maps-rtv-and-rtg) for the rules |
+| `!ws` skins (in chat) | the CS2128Skins plugin (in `plugin/CS2128Skins` next to `cs2-server`, copied in on every start): skins, knives, gloves, agents, stickers, name tags, 9 preset sets (`!presets`) and `!gen`, saved per player in `game/csgo/addons/counterstrikesharp/configs/plugins/CS2128Skins/players/`. On by default; `--noskins` (or `config set skins 0`) removes it on the next start. LAN / `-insecure` only: a GSLT can be banned for skin plugins. Commands: [Windows README](../server-launcher/README.md#skins-ws) |
 | `stop`, `status`, `systemd` | |
 | `tick`, `patch <128\|256>`, `restore` | tick state, patch, exact restore |
 | `rcon <command>`, `players`, `kick <userid>` | over RCON on 127.0.0.1 (automatic password if none is set) |

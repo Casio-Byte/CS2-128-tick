@@ -8,7 +8,7 @@ Three programs, all version **1.0**:
 | Program | For | Release file |
 |---|---|---|
 | [**Client Launcher**](game-launcher/README.md) | Players on Windows: patches the game, launches CS2 with `-insecure`, restores 64 tick when CS2 closes | `CS2-128-Client-Launcher.zip` |
-| [**Server Launcher**](server-launcher/README.md) | A Windows dedicated server: SteamCMD install/update, tick patch, MatchZy / Retakes modes, players, matches, admins | `CS2-128-Server-Launcher.zip` |
+| [**Server Launcher**](server-launcher/README.md) | A Windows dedicated server: SteamCMD install/update, tick patch, MatchZy / Retakes / Deathmatch / 1v1 Arenas modes, Workshop maps with `!rtv` / `!rtg`, `!ws` skins, players, matches, admins | `CS2-128-Server-Launcher.zip` |
 | [**Linux Server**](linux-server/README.md) (`cs2-server`) | A Linux dedicated server: the same features as a command-line tool, with a systemd unit | `CS2-128-Server-Linux-x86_64.tar.gz` |
 
 > [!WARNING]
@@ -26,12 +26,12 @@ Get the files from [Releases](../../releases):
 | File | Contents |
 |---|---|
 | `CS2-128-Client-Launcher.zip` | `cs2_tick_launcher.exe`, `README.md`, `LICENSE`, `coverage_windows_1420.txt` |
-| `CS2-128-Server-Launcher.zip` | `cs2_server_launcher.exe`, `README.md`, `LICENSE`, `coverage_windows_1420.txt` |
-| `CS2-128-Server-Linux-x86_64.tar.gz` | `cs2-server` (static x86-64 binary), `README.md`, `LICENSE`, `coverage_linux_1420.txt` |
+| `CS2-128-Server-Launcher.zip` | `cs2_server_launcher.exe`, `plugin\CS2128Vote\` (the `!rtv` / `!rtg` plugin) and `plugin\CS2128Skins\` (the `!ws` skins plugin) ([source](server-plugin/)), `README.md`, `LICENSE`, `coverage_windows_1420.txt` |
+| `CS2-128-Server-Linux-x86_64.tar.gz` | `cs2-server` (static x86-64 binary), `plugin/CS2128Vote/`, `plugin/CS2128Skins/`, `README.md`, `LICENSE`, `coverage_linux_1420.txt` |
 | `CS2-128-Tick-Test-Kit.zip` | [test kit](tick-test/README.md): server and client configs, a results sheet and `ticktest_runner.exe` (automatic runs with screenshots and a comparison report) for comparing 64 vs 128 tick |
 | `SHA256SUMS.txt` | SHA-256 of the files above |
 
-Nothing needs installing; each program is a single file with no dependencies (the Linux tool uses `curl`, `tar` and `unzip` for downloads). The `coverage_*.txt` file counts what the patch changes by reason and lists every place it deliberately leaves alone, with the reason.
+Nothing needs installing. Each program is a single file with no dependencies (the Linux tool uses `curl`, `tar` and `unzip` for downloads); the server releases also carry the launchers' own plugin in a `plugin` folder, so keep that folder next to the program. The `coverage_*.txt` file counts what the patch changes by reason and lists every place it deliberately leaves alone, with the reason.
 
 The exes are unsigned and edit game files, so SmartScreen and some antivirus tools may warn about them. You can [build them yourself](#building).
 
@@ -43,18 +43,40 @@ The exes are unsigned and edit game files, so SmartScreen and some antivirus too
 3. Join the server. Every player and the server must use the **same** tick rate.
 
 **Windows server**
-1. Unzip `CS2-128-Server-Launcher.zip` and run `cs2_server_launcher.exe`.
+1. Unzip the whole `CS2-128-Server-Launcher.zip` (keep the `plugin` folder next to the exe) and run `cs2_server_launcher.exe`.
 2. Pick a server folder (or one with existing server files) and click **Install / Update**.
-3. Optional: **Install plugins** (MatchZy for competitive / wingman / practice, or Retakes + InstaDefuse).
-4. Pick the mode and tick rate, click **Start**. The **Connect** tab shows what players type to join.
+3. **Install plugins** (MatchZy, Retakes + InstaDefuse, CS2-Deathmatch, K4-Arenas). Needed for every mode except plain CS2 rules, and for `!rtv` / `!rtg`.
+4. Optional: add Steam Workshop maps on the **Maps** tab and tick which maps are in the vote.
+5. Pick the mode and tick rate, click **Start**. The **Connect** tab shows what players type to join.
 
 **Linux server**
 ```sh
 tar xzf CS2-128-Server-Linux-x86_64.tar.gz
 ./cs2-server install                 # SteamCMD + server into ~/cs2-server
-./cs2-server plugins                 # optional
+./cs2-server plugins                 # MatchZy, Retakes, Deathmatch, K4-Arenas (keep plugin/ next to cs2-server for !rtv / !rtg)
+./cs2-server maps add https://steamcommunity.com/sharedfiles/filedetails/?id=<id> arenas   # optional Workshop maps
 ./cs2-server start --tick 128 --mode competitive --map de_mirage
 ```
+
+## Server game modes
+
+Both server tools have the same modes. Only the plugins a mode needs are loaded; the rest are switched off.
+
+| Mode | What you get |
+|---|---|
+| Competitive / Wingman | [MatchZy](https://github.com/shobhit-pathak/MatchZy): ready-up, knife round, pauses; matches can be loaded from the Match tab |
+| Practice | MatchZy practice mode (`.prac`) |
+| Retakes | [Retakes](https://github.com/B3none/cs2-retakes) with [InstaDefuse](https://github.com/B3none/cs2-instadefuse) |
+| Deathmatch | [CS2-Deathmatch](https://github.com/NockyCZ/CS2-Deathmatch) on Valve's Deathmatch rules; expert bots fill the free slots. **AK-47 + Desert Eagle only**, no buy menu, **infinite ammo**, no healthshots / Zeus / grenades |
+| 1v1 Arenas | [K4-Arenas](https://github.com/KitsuneLab-Development/K4-Arenas) ladder with expert bots in empty arenas; needs an `am_` Workshop map. **AK-47 + Desert Eagle** every round, **infinite ammo** |
+
+**Maps.** Add Steam Workshop maps per game mode (Maps tab / `cs2-server maps add`). The server's own maps are listed for every mode they fit; ticked maps are in the vote. A map given as a number (a Workshop ID) loads from the Workshop in any mode.
+
+**`!rtv` and `!rtg`** (the launchers' own plugin, [CS2128Vote](server-plugin/)), with the CS:GO Legacy Server Pack's rules: when 60 % of the players type `!rtv`, everyone votes for the next map of the current mode; `!rtg` votes for another game mode, then a map for it, and the launcher restarts the server in that mode (players reconnect after about a minute). Never during a live competitive / wingman match.
+
+**Skins: `!ws`** (the launchers' second plugin, [CS2128Skins](server-plugin/#cs2128skins)): weapon skins, knives, gloves, agents, stickers and name tags from in-game menus, 9 one-click preset sets (`!presets`) and the CS:GO pack's `!gen` gen codes, saved for each player. On by default, switchable off in both launchers. For your own LAN / `-insecure` server only: Valve's rules don't allow servers to show items players don't own, and a GSLT can be banned for it. [Commands](server-launcher/README.md#skins-ws).
+
+Infinite ammo doesn't use `sv_cheats` (that would unlock noclip and other cheats for everyone): the plugin unlocks only `sv_infinite_ammo`, and only in Deathmatch and 1v1 Arenas.
 
 Each program's README has the full details: [Client Launcher](game-launcher/README.md), [Server Launcher](server-launcher/README.md), [Linux Server](linux-server/README.md).
 
@@ -189,6 +211,7 @@ The patched file replaces the original with the same timestamps. Restore writes 
 | [`game-launcher/`](game-launcher/) | Client Launcher (Win32, C) |
 | [`server-launcher/`](server-launcher/) | Server Launcher (Win32, C) and its embedded PowerShell helper `cs2server.ps1` (SteamCMD, plugins, modes) |
 | [`linux-server/`](linux-server/) | `cs2-server` (C) and its embedded shell helper `cs2server.sh` |
+| [`server-plugin/`](server-plugin/) | The launchers' own CounterStrikeSharp plugins (C#, .NET 10): CS2128Vote (`!rtv` / `!rtg`, infinite ammo) and CS2128Skins (`!ws`) |
 | [`tools/windows/`](tools/windows/README.md), [`tools/linux/`](tools/linux/README.md) | Analysis pipeline that generates and verifies the tables (Python, capstone) |
 | [`tick-test/`](tick-test/README.md) | Test kit: configs, a results sheet and `ticktest_runner` (C, automatic runs with screenshots) for comparing 64 vs 128 tick |
 | [`docs/`](docs/) | Coverage lists: every 1/64 / 64.0 use, patched or left alone, with the reason |
@@ -204,7 +227,7 @@ No Valve files are in this repository. The tables contain only file offsets, the
 sudo apt install gcc gcc-mingw-w64-x86-64 zip
 ./build.sh package        # -> dist/release/: the three release files + SHA256SUMS.txt
 ```
-`./build.sh windows`, `./build.sh linux` or `./build.sh test` builds just one part.
+`./build.sh windows`, `./build.sh linux` or `./build.sh test` builds just one part. The server plugins need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (`./build.sh plugin`); without it the server releases are packaged without them.
 
 **Windows (MSYS2, Windows exes only):** install [MSYS2](https://www.msys2.org/), then in the UCRT64 shell `pacman -S mingw-w64-ucrt-x86_64-gcc`, and run `build.bat` (or `CROSS= ./build.sh windows`). Output: `dist\windows\`.
 
@@ -229,3 +252,5 @@ When Valve updates CS2, the launchers refuse the new files (64 tick still works)
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+Skin data in `server-plugin/CS2128Skins/data/items.json` is generated from [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) (MIT). The skin function's byte signature is the one published by [cs2-WeaponPaints](https://github.com/Nereziel/cs2-WeaponPaints) (Nereziel); no WeaponPaints code is used.

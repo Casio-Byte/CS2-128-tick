@@ -5,6 +5,7 @@
 #   ./build.sh windows    dist/windows/cs2_tick_launcher.exe, cs2_server_launcher.exe, ticktest_runner.exe
 #   ./build.sh linux      dist/linux/cs2-server   (static x86-64 binary)
 #   ./build.sh test       self-test of the Linux patch layer (no Valve files needed)
+#   ./build.sh plugin     dist/plugin/CS2128Vote (!rtv / !rtg) and dist/plugin/CS2128Skins (!ws); needs the .NET 10 SDK
 #   ./build.sh package    windows + linux + test, then the release files in dist/release/:
 #                           CS2-128-Client-Launcher.zip
 #                           CS2-128-Server-Launcher.zip
@@ -57,6 +58,25 @@ run_tests() {
   sh -n linux-server/cs2server.sh && echo "cs2server.sh: syntax ok"
 }
 
+# CounterStrikeSharp plugins (C#): CS2128Vote (!rtv / !rtg) and CS2128Skins (!ws). Need the .NET 10 SDK;
+# GitHub Actions builds them for the releases. Output: dist/plugin/<name>/<name>.dll (+ data/ for the skins)
+PLUGINS=(CS2128Vote CS2128Skins)
+build_plugin() {
+  if ! command -v dotnet >/dev/null; then
+    if [ -f dist/plugin/CS2128Vote/CS2128Vote.dll ] && [ -f dist/plugin/CS2128Skins/CS2128Skins.dll ]; then echo "dotnet not found - using the existing dist/plugin"; return 0; fi
+    if [ "${REQUIRE_PLUGIN:-0}" = 1 ]; then echo "dotnet (the .NET 10 SDK) is needed to build the server plugins" >&2; exit 1; fi
+    echo "dotnet not found - the server releases are packaged without the plugins (!rtv / !rtg, !ws)" >&2; return 0
+  fi
+  local p
+  for p in "${PLUGINS[@]}"; do
+    rm -rf "dist/plugin/$p" "dist/plugin/$p.build"
+    dotnet build "server-plugin/$p/$p.csproj" -c Release -nologo -v q -p:ContinuousIntegrationBuild=true -o "dist/plugin/$p.build"
+    mkdir -p "dist/plugin/$p"; cp "dist/plugin/$p.build/$p.dll" "dist/plugin/$p/"; rm -rf "dist/plugin/$p.build"
+    if [ -d "server-plugin/$p/data" ]; then cp -r "server-plugin/$p/data" "dist/plugin/$p/"; fi
+    echo "built dist/plugin/$p"
+  done
+}
+
 # README for a release file: links into the repo become links to GitHub, the coverage list is next to it
 release_readme() { # src.md coverage-file dest.md
   local dir; dir=$(dirname "$1")
@@ -78,13 +98,21 @@ package() {
   st=dist/stage/linux;   mkdir -p "$st"
   cp dist/linux/cs2-server LICENSE docs/coverage_linux_1420.txt "$st/"
   release_readme linux-server/README.md coverage_linux_1420.txt "$st/README.md"
+  local plug=() p f
+  for p in "${PLUGINS[@]}"; do
+    [ -f "dist/plugin/$p/$p.dll" ] || continue
+    for st in dist/stage/server dist/stage/linux; do mkdir -p "$st/plugin"; cp -r "dist/plugin/$p" "$st/plugin/"; done
+  done
+  if [ -d dist/stage/server/plugin ]; then
+    while IFS= read -r f; do plug+=("$f"); done < <(cd dist/stage/server && find plugin | LC_ALL=C sort)
+  fi
   st=dist/stage/testkit; mkdir -p "$st/cfg"
   cp tick-test/cfg/ticktest.cfg tick-test/cfg/ticktest_client.cfg "$st/cfg/"; cp tick-test/results-template.csv LICENSE dist/windows/ticktest_runner.exe "$st/"
   release_readme tick-test/README.md none "$st/README.md"
   find dist/stage -exec touch -h -d "@$EPOCH" {} +
   command -v zip >/dev/null || { echo "zip is not installed" >&2; exit 1; }
   ( cd dist/stage/client && TZ=UTC zip -qX "../../release/CS2-128-Client-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_tick_launcher.exe )
-  ( cd dist/stage/server && TZ=UTC zip -qX "../../release/CS2-128-Server-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_server_launcher.exe )
+  ( cd dist/stage/server && TZ=UTC zip -qX "../../release/CS2-128-Server-Launcher.zip" LICENSE README.md coverage_windows_1420.txt cs2_server_launcher.exe "${plug[@]}" )
   ( cd dist/stage/testkit && TZ=UTC zip -qX "../../release/CS2-128-Tick-Test-Kit.zip" LICENSE README.md cfg cfg/ticktest.cfg cfg/ticktest_client.cfg results-template.csv ticktest_runner.exe )
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" -cf - -C dist/stage/linux . | gzip -9n > "$out/CS2-128-Server-Linux-x86_64.tar.gz"
   ( cd "$out" && sha256sum CS2-128-* > SHA256SUMS.txt && cat SHA256SUMS.txt )
@@ -96,7 +124,8 @@ case "${1:-all}" in
   windows) build_windows ;;
   linux)   build_linux ;;
   test)    run_tests ;;
-  package) build_windows; build_linux; run_tests; package ;;
+  plugin)  build_plugin ;;
+  package) build_windows; build_linux; run_tests; build_plugin; package ;;
   all)     build_windows; build_linux ;;
   *) echo "usage: $0 [windows|linux|test|package|all]" >&2; exit 2 ;;
 esac
