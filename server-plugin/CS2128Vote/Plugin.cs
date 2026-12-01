@@ -7,7 +7,7 @@
 //   maps.txt    mode <TAB> map <TAB> workshop id (0 = map on the server) <TAB> in vote (1/0) <TAB> title
 //   state.txt   mode=<mode> (the mode the launcher started) ; launcher=1
 //   switch.txt  written here: mode <TAB> map <TAB> workshop id - the launcher restarts the server in that mode
-// GPLv3, part of https://github.com/Casio-Byte/CS2-128-tick
+// MIT, part of https://github.com/Casio-Byte/CS2-128-tick
 
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;

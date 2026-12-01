@@ -13,6 +13,7 @@
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+#include <ftw.h>
 #include <stdarg.h>
 #include <errno.h>
 #include <signal.h>
@@ -42,7 +43,7 @@ static const char *MODES[NMODES] = { "competitive", "wingman", "practice", "reta
 
 typedef struct {
     char root[PATHN], steamcmd[PATHN];
-    int tick, mode, port, maxpl, lan, noplug;
+    int tick, mode, port, maxpl, lan, noplug, skins;
     char map[128], name[128], pass[128], rcon[128], gslt[128];
 } Cfg;
 
@@ -82,7 +83,7 @@ static void CfgDefaults(Cfg *c)
     const char *h = getenv("HOME"); if (!h || !*h) h = ".";
     snprintf(c->root, PATHN, "%s/cs2-server", h);
     snprintf(c->steamcmd, PATHN, "%s/steamcmd", h);
-    c->tick = 128; c->mode = 0; c->port = 27015; c->maxpl = 10; c->lan = 1;
+    c->tick = 128; c->mode = 0; c->port = 27015; c->maxpl = 10; c->lan = 1; c->skins = 1;
     strcpy(c->map, "de_dust2"); strcpy(c->name, "CS2 LAN server");
 }
 static int ModeIndex(const char *s) { for (int i = 0; i < NMODES; i++) if (!strcasecmp(s, MODES[i])) return i; return -1; }
@@ -98,6 +99,7 @@ static int CfgSet(Cfg *c, const char *k, const char *v)
     else if (!strcmp(k, "maxplayers")) { int p = atoi(v); if (p < 1 || p > 64) return 0; c->maxpl = p; }
     else if (!strcmp(k, "lan")) c->lan = atoi(v) != 0 || !strcmp(v, "yes") || !strcmp(v, "true");
     else if (!strcmp(k, "noplugins")) c->noplug = atoi(v) != 0 || !strcmp(v, "yes") || !strcmp(v, "true");
+    else if (!strcmp(k, "skins")) c->skins = atoi(v) != 0 || !strcmp(v, "yes") || !strcmp(v, "true") || !strcmp(v, "on");
     else if (!strcmp(k, "map")) S(map);
     else if (!strcmp(k, "name")) S(name);
     else if (!strcmp(k, "password")) S(pass);
@@ -127,8 +129,8 @@ static void CfgSave(const Cfg *c)
     int fd = open(t, O_WRONLY | O_CREAT | O_TRUNC, 0600); if (fd < 0) Die("cannot write %s: %s", t, strerror(errno));
     FILE *f = fdopen(fd, "w");
     fprintf(f, "# cs2-server settings (contains passwords / GSLT - keep private, never commit)\n");
-    fprintf(f, "root=%s\nsteamcmd=%s\ntick=%d\nmode=%s\nmap=%s\nport=%d\nmaxplayers=%d\nname=%s\nlan=%d\nnoplugins=%d\npassword=%s\nrcon=%s\ngslt=%s\n",
-            c->root, c->steamcmd, c->tick, MODES[c->mode], c->map, c->port, c->maxpl, c->name, c->lan, c->noplug, c->pass, c->rcon, c->gslt);
+    fprintf(f, "root=%s\nsteamcmd=%s\ntick=%d\nmode=%s\nmap=%s\nport=%d\nmaxplayers=%d\nname=%s\nlan=%d\nnoplugins=%d\nskins=%d\npassword=%s\nrcon=%s\ngslt=%s\n",
+            c->root, c->steamcmd, c->tick, MODES[c->mode], c->map, c->port, c->maxpl, c->name, c->lan, c->noplug, c->skins, c->pass, c->rcon, c->gslt);
     fclose(f);
     if (rename(t, g_cfgPath)) Die("cannot write %s: %s", g_cfgPath, strerror(errno));
 }
@@ -189,7 +191,7 @@ static int IsWorkshopId(const char *m)
 static void WriteModeCfg(const Cfg *c)
 {
     char p[PATHN]; snprintf(p, PATHN, "%s/game/csgo/cfg/cs2launcher_%s.cfg", c->root, MODES[c->mode]);
-    const char *body; char buf[1024];
+    const char *body; char buf[2048];
     switch (c->mode) {
     case 0: body = "// CS2 128-Tick - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
     case 1: body = "// CS2 128-Tick - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
@@ -202,6 +204,7 @@ static void WriteModeCfg(const Cfg *c)
                  "mp_autokick 0\nsv_allow_votes 0\nmp_autoteambalance 0\nmp_limitteams 0\n"
                  "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n"
                  "mp_ct_default_primary weapon_ak47\nmp_t_default_primary weapon_ak47\nmp_ct_default_secondary weapon_deagle\nmp_t_default_secondary weapon_deagle\n"
+                 "mp_death_drop_healthshot 0\nammo_item_limit_healthshot 0\nmp_items_prohibited 57\nmp_weapons_allow_zeus 0\n"
                  "mp_buy_anywhere 0\nmp_buytime 0\nmp_warmuptime 0\nmp_warmup_end\n",
                  c->maxpl > 1 ? c->maxpl : 10);
         body = buf; break;
@@ -263,8 +266,31 @@ static const char K4_WEAPONS_JSON[] =
 "  ],\n"
 "  \"ConfigVersion\": 10\n"
 "}\n";
+/* Deathmatch: the CS2-Deathmatch plugin runs cfg/deathmatch/deathmatch.cfg on every map. Its own default turns sv_cheats on,
+   allows the Zeus and turns infinite ammo off, so the launcher writes this one instead (the old file is kept once as *.before-launcher). */
+static const char DM_GAME_CFG[] =
+"// Written by the CS2 128-Tick Server Launcher on every Deathmatch start.\n"
+"// AK-47 + Desert Eagle only, no healthshots, no Zeus, no grenades. Infinite ammo comes from the CS2128Vote plugin.\n"
+"mp_timelimit 30\nmp_maxrounds 0\nsv_disable_radar 1\nsv_alltalk 1\nmp_warmuptime 0\nmp_freezetime 1\n"
+"mp_death_drop_grenade 0\nmp_death_drop_gun 0\nmp_drop_grenade_enable 0\nmp_death_drop_c4 0\nmp_death_drop_taser 0\n"
+"mp_defuser_allocation 0\nmp_solid_teammates 1\nmp_give_player_c4 0\nmp_playercashawards 0\nmp_teamcashawards 0\n"
+"cash_team_bonus_shorthanded 0\nmp_autokick 0\nmp_match_restart_delay 10\nmp_weapons_allow_zeus 0\n"
+"// no healthshots: none dropped, none carried, none given\n"
+"mp_death_drop_healthshot 0\nammo_item_limit_healthshot 0\nmp_items_prohibited 57\n"
+"mp_t_default_grenades \"\"\nmp_ct_default_grenades \"\"\n"
+"// needed by the Deathmatch plugin\n"
+"mp_max_armor 0\nmp_weapons_allow_typecount -1\nmp_hostages_max 0\nmp_buy_allow_grenades 0\n";
 static void WritePluginCfg(const Cfg *c)
 {
+    if (c->mode == MODE_DM) {
+        char dd[PATHN], dp[PATHN + 32], db[PATHN + 64]; struct stat ds;
+        snprintf(dd, sizeof dd, "%s/game/csgo/cfg/deathmatch", c->root); mkdir(dd, 0755);
+        snprintf(dp, sizeof dp, "%s/deathmatch.cfg", dd); snprintf(db, sizeof db, "%s.before-launcher", dp);
+        if (stat(dp, &ds) == 0 && stat(db, &ds) != 0) rename(dp, db);
+        FILE *g = fopen(dp, "wb");
+        if (g) { fputs(DM_GAME_CFG, g); fclose(g); Log("Deathmatch: no healthshots, no Zeus (cfg/deathmatch/deathmatch.cfg)."); }
+        else Log("WARNING: cannot write %s (%s)", dp, strerror(errno));
+    }
     const char *dir, *name, *body;
     if (c->mode == MODE_DM) { dir = "Deathmatch"; name = "Deathmatch.json"; body = DM_WEAPONS_JSON; }
     else if (c->mode == MODE_ARENAS) { dir = "K4-Arenas"; name = "K4-Arenas.json"; body = K4_WEAPONS_JSON; }
@@ -632,6 +658,8 @@ static int WorkshopTitle(unsigned long long id, char *title, size_t n, char *err
 }
 
 /* at start: map list, state for the plugin, the plugin itself (plugin/CS2128Vote next to this program) */
+static int RmTreeCb(const char *p, const struct stat *sb, int fl, struct FTW *fw) { (void)sb; (void)fl; (void)fw; return remove(p); }
+static void RmTree(const char *p) { nftw(p, RmTreeCb, 16, FTW_DEPTH | FTW_PHYS); }
 static int CopyTree(const char *src, const char *dst)
 {
     DIR *d = opendir(src); if (!d) return 0;
@@ -664,6 +692,15 @@ static void MapsPrepareStart(const Cfg *c)
     if (!IsDir(src)) Log("WARNING: plugin/CS2128Vote is missing next to cs2-server - !rtv / !rtg are off. Unpack the whole download.");
     else if (CopyTree(src, dst)) Log("!rtv / !rtg plugin (CS2128Vote) in place.");
     else Log("WARNING: could not copy the !rtv / !rtg plugin to %s", dst);
+    /* skins: copied when on; when off the plugin folder is removed (players' saved loadouts in configs/plugins/CS2128Skins stay) */
+    snprintf(src, sizeof src, "%s/plugin/CS2128Skins", exe);
+    CsPath(c, "game/csgo/addons/counterstrikesharp/plugins/CS2128Skins", dst);
+    if (!c->skins) {
+        if (IsDir(dst)) { RmTree(dst); Log("Skins plugin off (skins=0) - removed from the server."); }
+    }
+    else if (!IsDir(src)) Log("WARNING: plugin/CS2128Skins is missing next to cs2-server - !ws skins are off. Unpack the whole download.");
+    else if (CopyTree(src, dst)) Log("!ws skins plugin (CS2128Skins) in place - LAN / -insecure use only (Valve's rules: a GSLT can be banned for skin plugins).");
+    else Log("WARNING: could not copy the skins plugin to %s", dst);
 }
 /* !rtg: the plugin wrote switch.txt and quit the server */
 static int TakeSwitch(Cfg *c)
@@ -985,7 +1022,7 @@ static void Usage(void)
 "Usage: cs2-server [--config FILE] <command> [options]\n\n"
 "Setup\n"
 "  config show | config set <key> <value>   keys: root steamcmd tick mode map port maxplayers\n"
-"                                            name lan noplugins password rcon gslt\n"
+"                                            name lan noplugins skins password rcon gslt\n"
 "  install                     SteamCMD install / update of the server (restores 64 tick first)\n"
 "  plugins                     Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0\n"
 "                              CS2-Deathmatch (latest), K4-Arenas 2.0.8 + bots add-on\n"
@@ -997,7 +1034,8 @@ static void Usage(void)
 "Run\n"
 "  start [options]             run in the foreground (use tmux/screen or 'systemd'); restores 64 on exit\n"
 "     --tick 64|128|256 --mode M --map M --port N --maxplayers N --name S --password S\n"
-"     --rcon S --lan | --internet --gslt TOKEN --noplugins      (options are saved)\n"
+"     --rcon S --lan | --internet --gslt TOKEN --noplugins\n"
+"     --skins | --noskins     !ws skins plugin on (default) / off  (options are saved)\n"
 "  stop                        stop the server started with 'start'\n"
 "  status                      running state, tick state of the server files, plugins\n"
 "  systemd                     print a systemd service unit for this user and config\n"
@@ -1027,8 +1065,8 @@ static void Usage(void)
 
 static void PrintCfg(const Cfg *c)
 {
-    printf("root=%s\nsteamcmd=%s\ntick=%d\nmode=%s\nmap=%s\nport=%d\nmaxplayers=%d\nname=%s\nlan=%d\nnoplugins=%d\npassword=%s\nrcon=%s\ngslt=%s\n",
-           c->root, c->steamcmd, c->tick, MODES[c->mode], c->map, c->port, c->maxpl, c->name, c->lan, c->noplug,
+    printf("root=%s\nsteamcmd=%s\ntick=%d\nmode=%s\nmap=%s\nport=%d\nmaxplayers=%d\nname=%s\nlan=%d\nnoplugins=%d\nskins=%d\npassword=%s\nrcon=%s\ngslt=%s\n",
+           c->root, c->steamcmd, c->tick, MODES[c->mode], c->map, c->port, c->maxpl, c->name, c->lan, c->noplug, c->skins,
            c->pass[0] ? "****" : "", c->rcon[0] ? "****" : "(automatic)", c->gslt[0] ? "****" : "");
 }
 
@@ -1041,6 +1079,8 @@ static void ApplyOpts(Cfg *c, int argc, char **argv, int from)
         if (!strcmp(a, "--internet")) { c->lan = 0; continue; }
         if (!strcmp(a, "--noplugins")) { c->noplug = 1; continue; }
         if (!strcmp(a, "--plugins")) { c->noplug = 0; continue; }
+        if (!strcmp(a, "--skins")) { c->skins = 1; continue; }
+        if (!strcmp(a, "--noskins")) { c->skins = 0; continue; }
         if (strncmp(a, "--", 2) || i + 1 >= argc) Die("unknown option '%s' (see cs2-server help)", a);
         const char *k = a + 2, *v = argv[++i];
         if (!strcmp(k, "pass")) k = "password";

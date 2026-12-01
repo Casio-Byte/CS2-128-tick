@@ -33,12 +33,19 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Build, test and package (incl. the !rtv / !rtg plugin)
+      - name: Build, test and package (incl. the !rtv / !rtg and !ws plugins)
         run: REQUIRE_PLUGIN=1 ./build.sh package
-      - name: Release files contain the plugin
+      - name: Release files contain the plugins
         run: |
-          unzip -l dist/release/CS2-128-Server-Launcher.zip | grep -q 'plugin/CS2128Vote/CS2128Vote.dll'
-          tar -tzf dist/release/CS2-128-Server-Linux-x86_64.tar.gz | grep -q 'plugin/CS2128Vote/CS2128Vote.dll'
+          for f in plugin/CS2128Vote/CS2128Vote.dll plugin/CS2128Skins/CS2128Skins.dll plugin/CS2128Skins/data/items.json \
+                   plugin/CS2128Skins/data/presets.json plugin/CS2128Skins/data/gamedata.json; do
+            unzip -l dist/release/CS2-128-Server-Launcher.zip | grep -q "$f" || { echo "missing in the Windows zip: $f"; exit 1; }
+            tar -tzf dist/release/CS2-128-Server-Linux-x86_64.tar.gz | grep -q "$f" || { echo "missing in the Linux tar: $f"; exit 1; }
+          done
+      - name: Skins data matches its generator
+        run: |
+          python3 -c "import json; d=json.load(open('server-plugin/CS2128Skins/data/items.json')); assert len(d['skins']) > 2000 and len(d['stickers']) > 10000 and len(d['agents']) > 50, 'items.json looks incomplete'"
+          python3 -c "import json; p=json.load(open('server-plugin/CS2128Skins/data/presets.json'))['presets']; assert len(p) == 9, len(p)"
       - uses: actions/upload-artifact@v5
         with:
           name: release-files
