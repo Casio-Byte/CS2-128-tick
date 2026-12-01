@@ -74,15 +74,17 @@ public class VotePlugin : BasePlugin
     // taken off this one ConVar instead. Other modes get it back, switched off.
     void ApplyAmmo()
     {
+#pragma warning disable CS0618 // the untyped ConVar is only used for the flags; the value is set as a console command
         var cv = ConVar.Find("sv_infinite_ammo");
         if (cv == null) { Logger.LogWarning("sv_infinite_ammo not found"); return; }
         bool on = _mode is "deathmatch" or "arenas";
         try
         {
-            if (on) { cv.Flags &= ~ConVarFlags.FCVAR_CHEAT; cv.SetValue(1); }
-            else if (!cv.Flags.HasFlag(ConVarFlags.FCVAR_CHEAT)) { cv.SetValue(0); cv.Flags |= ConVarFlags.FCVAR_CHEAT; }
+            if (on) { cv.Flags &= ~ConVarFlags.FCVAR_CHEAT; Server.ExecuteCommand("sv_infinite_ammo 1"); }
+            else if (!cv.Flags.HasFlag(ConVarFlags.FCVAR_CHEAT)) { Server.ExecuteCommand("sv_infinite_ammo 0"); AddTimer(0.5f, () => cv.Flags |= ConVarFlags.FCVAR_CHEAT); }
         }
         catch (Exception e) { Logger.LogError(e, "setting sv_infinite_ammo"); }
+#pragma warning restore CS0618
     }
 
     // ------------------------------------------------------------------ files
