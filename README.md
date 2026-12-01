@@ -8,7 +8,7 @@ Three programs, all version **1.0**:
 | Program | For | Release file |
 |---|---|---|
 | [**Client Launcher**](game-launcher/README.md) | Players on Windows: patches the game, launches CS2 with `-insecure`, restores 64 tick when CS2 closes | `CS2-128-Client-Launcher.zip` |
-| [**Server Launcher**](server-launcher/README.md) | A Windows dedicated server: SteamCMD install/update, tick patch, MatchZy / Retakes modes, players, matches, admins | `CS2-128-Server-Launcher.zip` |
+| [**Server Launcher**](server-launcher/README.md) | A Windows dedicated server: SteamCMD install/update, tick patch, MatchZy / Retakes / Deathmatch / 1v1 Arenas modes, players, matches, admins | `CS2-128-Server-Launcher.zip` |
 | [**Linux Server**](linux-server/README.md) (`cs2-server`) | A Linux dedicated server: the same features as a command-line tool, with a systemd unit | `CS2-128-Server-Linux-x86_64.tar.gz` |
 
 > [!WARNING]
@@ -45,7 +45,7 @@ The exes are unsigned and edit game files, so SmartScreen and some antivirus too
 **Windows server**
 1. Unzip `CS2-128-Server-Launcher.zip` and run `cs2_server_launcher.exe`.
 2. Pick a server folder (or one with existing server files) and click **Install / Update**.
-3. Optional: **Install plugins** (MatchZy for competitive / wingman / practice, or Retakes + InstaDefuse).
+3. Optional: **Install plugins** (MatchZy for competitive / wingman / practice, Retakes + InstaDefuse, CS2-Deathmatch, K4-Arenas for 1v1).
 4. Pick the mode and tick rate, click **Start**. The **Connect** tab shows what players type to join.
 
 **Linux server**

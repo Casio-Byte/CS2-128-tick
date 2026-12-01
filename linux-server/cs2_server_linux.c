@@ -1,7 +1,7 @@
 /*
  * cs2-server - CS2 dedicated server tool for Linux (headless counterpart of the
  * Windows CS2 Server Launcher): SteamCMD install/update, 64/128/256 tick patch,
- * MatchZy / Retakes + InstaDefuse modes, RCON, players, admins, matches.
+ * MatchZy / Retakes + InstaDefuse / Deathmatch / 1v1 Arenas modes, RCON, players, admins, matches.
  *
  * LAN / -insecure servers only. Never touches official Valve servers.
  *
@@ -32,7 +32,11 @@
 #define APP_VER "1.0"
 #define PATHN 4096
 
-static const char *MODES[4] = { "competitive", "wingman", "practice", "retakes" };
+#define NMODES 6
+#define MODE_RETAKES 3
+#define MODE_DM 4
+#define MODE_ARENAS 5
+static const char *MODES[NMODES] = { "competitive", "wingman", "practice", "retakes", "deathmatch", "arenas" };
 
 typedef struct {
     char root[PATHN], steamcmd[PATHN];
@@ -79,7 +83,7 @@ static void CfgDefaults(Cfg *c)
     c->tick = 128; c->mode = 0; c->port = 27015; c->maxpl = 10; c->lan = 1;
     strcpy(c->map, "de_dust2"); strcpy(c->name, "CS2 LAN server");
 }
-static int ModeIndex(const char *s) { for (int i = 0; i < 4; i++) if (!strcasecmp(s, MODES[i])) return i; return -1; }
+static int ModeIndex(const char *s) { for (int i = 0; i < NMODES; i++) if (!strcasecmp(s, MODES[i])) return i; return -1; }
 
 static int CfgSet(Cfg *c, const char *k, const char *v)
 {
@@ -172,18 +176,112 @@ static void CsPath(const Cfg *c, const char *rel, char *o) { snprintf(o, PATHN, 
 static int HasServer(const Cfg *c) { char p[PATHN]; CsPath(c, "game/bin/linuxsteamrt64/cs2", p); return tpl_exists(p) && tpl_is_cs2(c->root); }
 static int HasCss(const Cfg *c) { char p[PATHN]; CsPath(c, "game/csgo/addons/counterstrikesharp", p); return IsDir(p); }
 
+/* a map given as a number is a Steam Workshop ID (loaded with +host_workshop_map) */
+static int IsWorkshopId(const char *m)
+{
+    if (!m || !m[0]) return 0;
+    for (const char *q = m; *q; q++) if (*q < '0' || *q > '9') return 0;
+    return 1;
+}
+
 static void WriteModeCfg(const Cfg *c)
 {
     char p[PATHN]; snprintf(p, PATHN, "%s/game/csgo/cfg/cs2launcher_%s.cfg", c->root, MODES[c->mode]);
-    const char *body;
+    const char *body; char buf[1024];
     switch (c->mode) {
     case 0: body = "// CS2 128-Tick - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
     case 1: body = "// CS2 128-Tick - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
     case 2: body = "// CS2 128-Tick - practice (MatchZy practice mode; players can also type .prac)\nmatchzy_autostart_mode 2\nmp_autokick 0\n"; break;
-    default: body = "// CS2 128-Tick - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
+    case MODE_RETAKES: body = "// CS2 128-Tick - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
                     "mp_autokick 0\nsv_allow_votes 0\nbot_quota 0\nbot_kick\n"; break;
+    case MODE_DM:
+        /* expert bots fill every free slot; a joining player takes a bot's place */
+        snprintf(buf, sizeof buf, "// CS2 128-Tick - deathmatch (CS2-Deathmatch plugin + expert bots)\n"
+                 "mp_autokick 0\nsv_allow_votes 0\nmp_autoteambalance 0\nmp_limitteams 0\n"
+                 "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n"
+                 "mp_ct_default_primary weapon_ak47\nmp_t_default_primary weapon_ak47\nmp_ct_default_secondary weapon_deagle\nmp_t_default_secondary weapon_deagle\n"
+                 "mp_buy_anywhere 0\nmp_buytime 0\nmp_warmuptime 0\nmp_warmup_end\n",
+                 c->maxpl > 1 ? c->maxpl : 10);
+        body = buf; break;
+    default:
+        /* K4-Arenas writes its own game settings (cfg/K4-Arenas/gameconfig.cfg); its bots add-on puts a bot into an arena without an opponent */
+        body = "// CS2 128-Tick - 1v1 arenas (K4-Arenas + bots add-on; AK-47 + Desert Eagle rounds)\nmp_autokick 0\nsv_allow_votes 0\nbot_difficulty 3\nbot_chatter off\n"
+               "mp_warmuptime 0\nmp_warmup_end\n"; break;
     }
     FILE *f = fopen(p, "wb"); if (f) { fputs(body, f); fclose(f); } else Log("WARNING: cannot write %s (%s)", p, strerror(errno));
+}
+
+/* Deathmatch and 1v1 Arenas: AK-47 + Desert Eagle only. The plugins read these files at load; settings left out keep
+   the plugin's defaults. Written on every start in those modes; a config that was there before is kept once as *.before-launcher */
+static const char DM_WEAPONS_JSON[] =
+"{\n"
+"  \"Gameplay Settings\": {\n"
+"    \"Custom Modes\": true,\n"
+"    \"Random Selection Of Modes\": false,\n"
+"    \"Map Start Custom Mode\": 0,\n"
+"    \"Allow Buymenu\": false\n"
+"  },\n"
+"  \"General Settings\": {\n"
+"    \"Hide New Mode Countdown\": true\n"
+"  },\n"
+"  \"Weapons Restrict\": {\n"
+"    \"Weapons\": {}\n"
+"  },\n"
+"  \"Custom Modes\": {\n"
+"    \"0\": {\n"
+"      \"Name\": \"AK-47 + Desert Eagle\",\n"
+"      \"Interval\": 86400,\n"
+"      \"Armor\": 2,\n"
+"      \"OnlyHS\": false,\n"
+"      \"KnifeDamage\": true,\n"
+"      \"RandomWeapons\": false,\n"
+"      \"CenterMessageText\": \"\",\n"
+"      \"PrimaryWeapons\": [ \"weapon_ak47\" ],\n"
+"      \"SecondaryWeapons\": [ \"weapon_deagle\" ],\n"
+"      \"Utilities\": [],\n"
+"      \"ExecuteCommands\": []\n"
+"    }\n"
+"  },\n"
+"  \"ConfigVersion\": 1\n"
+"}\n";
+static const char K4_WEAPONS_JSON[] =
+"{\n"
+"  \"round-settings\": [\n"
+"    {\n"
+"      \"TranslationName\": \"k4.rounds.rifle\",\n"
+"      \"TeamSize\": 1,\n"
+"      \"PrimaryWeapon\": \"weapon_ak47\",\n"
+"      \"SecondaryWeapon\": \"weapon_deagle\",\n"
+"      \"UsePreferredPrimary\": false,\n"
+"      \"UsePreferredSecondary\": false,\n"
+"      \"Armor\": true,\n"
+"      \"Helmet\": true,\n"
+"      \"EnabledByDefault\": true\n"
+"    }\n"
+"  ],\n"
+"  \"ConfigVersion\": 10\n"
+"}\n";
+static void WritePluginCfg(const Cfg *c)
+{
+    const char *dir, *name, *body;
+    if (c->mode == MODE_DM) { dir = "Deathmatch"; name = "Deathmatch.json"; body = DM_WEAPONS_JSON; }
+    else if (c->mode == MODE_ARENAS) { dir = "K4-Arenas"; name = "K4-Arenas.json"; body = K4_WEAPONS_JSON; }
+    else return;
+    char d[PATHN], p[PATHN + 64], bak[PATHN + 96];
+    snprintf(d, sizeof d, "%s/game/csgo/addons/counterstrikesharp/configs/plugins/%s", c->root, dir);
+    snprintf(p, sizeof p, "%s/%s", d, name); snprintf(bak, sizeof bak, "%s.before-launcher", p);
+    char cmd[PATHN + 32]; snprintf(cmd, sizeof cmd, "%s/game/csgo/addons/counterstrikesharp/configs/plugins", c->root);
+    mkdir(cmd, 0755); mkdir(d, 0755);
+    struct stat st;
+    if (stat(p, &st) == 0 && stat(bak, &st) != 0) {
+        FILE *in = fopen(p, "rb"), *out = in ? fopen(bak, "wb") : NULL; char b[4096]; size_t n;
+        if (in && out) while ((n = fread(b, 1, sizeof b, in)) > 0) fwrite(b, 1, n, out);
+        if (in) fclose(in);
+        if (out) fclose(out);
+    }
+    FILE *f = fopen(p, "wb");
+    if (f) { fputs(body, f); fclose(f); Log("Weapons: AK-47 + Desert Eagle only (%s).", name); }
+    else Log("WARNING: cannot write %s (%s) - the plugin keeps its own weapon settings.", p, strerror(errno));
 }
 
 /* ------------------------------------------------------------ run state (for stop / rcon from another shell) */
@@ -419,13 +517,14 @@ static void BuildArgv(const Cfg *c, char **av, char store[][512], int *ac)
 {
     int n = 0, k = 0;
 #define A(...) do { snprintf(store[k], 512, __VA_ARGS__); av[n++] = store[k++]; } while (0)
-    static const int gt[4] = { 0, 0, 0, 0 }, gm[4] = { 1, 2, 1, 1 };
+    /* deathmatch = Valve's Deathmatch (game_type 1, game_mode 2), which the Deathmatch plugin builds on; arenas = competitive rules */
+    static const int gt[NMODES] = { 0, 0, 0, 0, 1, 0 }, gm[NMODES] = { 1, 2, 1, 1, 2, 1 };
     char host[200];
     if (c->tick > 64) snprintf(host, sizeof host, "%s [%d tick]", c->name, c->tick); else snprintf(host, sizeof host, "%s", c->name);
     A("./cs2.sh"); A("-dedicated"); A("-insecure"); A("-console"); A("-usercon");
     A("-port"); A("%d", c->port); A("-maxplayers"); A("%d", c->maxpl);
     A("+game_type"); A("%d", gt[c->mode]); A("+game_mode"); A("%d", gm[c->mode]);
-    A("+map"); A("%s", c->map[0] ? c->map : "de_dust2");
+    A(IsWorkshopId(c->map) ? "+host_workshop_map" : "+map"); A("%s", c->map[0] ? c->map : "de_dust2");
     A("+hostname"); A("%s", host);
     A("+sv_fps_max"); A("%d", c->tick == 64 ? 0 : c->tick);
     if (c->pass[0]) { A("+sv_password"); A("%s", c->pass); }
@@ -492,8 +591,12 @@ static int CmdStart(Cfg *c)
     /* plugins / mode */
     if (c->noplug) { if (HasCss(c)) RunHelper("metamod", c->root, "off"); }
     else if (HasCss(c)) { RunHelper("metamod", c->root, "on"); RunHelper("set-mode", c->root, MODES[c->mode]); }
-    else Log("Plugins are not installed (cs2-server plugins) - running stock CS2 rules for %s.", MODES[c->mode]);
+    else Log("Plugins are not installed (cs2-server plugins) - running stock CS2 rules for %s.%s", MODES[c->mode],
+             c->mode >= MODE_RETAKES ? " WARNING: this mode needs the plugins." : "");
+    if (c->mode == MODE_ARENAS && !IsWorkshopId(c->map))
+        Log("Note: arenas needs an arena map (am_...) for more than one pair: set the map to its Workshop ID (cs2-server config set map <id>).");
     WriteModeCfg(c);
+    WritePluginCfg(c);
 
     /* tick */
     if (c->tick > 64) {
@@ -651,8 +754,12 @@ static void Usage(void)
 "                                            name lan noplugins password rcon gslt\n"
 "  install                     SteamCMD install / update of the server (restores 64 tick first)\n"
 "  plugins                     Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0\n"
+"                              CS2-Deathmatch (latest), K4-Arenas 2.0.8 + bots add-on\n"
 "  check                       server build and plugin versions vs latest\n"
-"  mode <competitive|wingman|practice|retakes>\n"
+"  mode <competitive|wingman|practice|retakes|deathmatch|arenas>\n"
+"                              deathmatch: CS2-Deathmatch plugin + expert bots filling the free slots\n"
+"                              deathmatch and arenas: AK-47 + Desert Eagle only\n"
+"                              arenas: K4-Arenas 1v1 ladder (+ bots); use an am_ map: --map <Workshop ID>\n"
 "Run\n"
 "  start [options]             run in the foreground (use tmux/screen or 'systemd'); restores 64 on exit\n"
 "     --tick 64|128|256 --mode M --map M --port N --maxplayers N --name S --password S\n"
@@ -727,7 +834,7 @@ int main(int argc, char **argv)
     }
     if (!strcmp(cmd, "check")) return RunHelper("check", c.root, NULL);
     if (!strcmp(cmd, "mode")) {
-        if (ai >= argc || ModeIndex(argv[ai]) < 0) Die("usage: mode competitive|wingman|practice|retakes");
+        if (ai >= argc || ModeIndex(argv[ai]) < 0) Die("usage: mode competitive|wingman|practice|retakes|deathmatch|arenas");
         c.mode = ModeIndex(argv[ai]); CfgSave(&c);
         int r = RunHelper("set-mode", c.root, MODES[c.mode]);
         RunState rs; if (StateRead(&rs)) printf("Restart the server for the mode change to take effect.\n");
