@@ -78,7 +78,11 @@ pick_assets() { # json-file include exclude -> every matching url
 download() { # url -> path of the downloaded file
   work; d=$(mktemp -d "$WORK/d.XXXX"); n=${1##*/}
   say "  downloading $n" >&2
-  fetch -o "$d/$n" "$1" || die "download failed: $1"
+  i=0   # GitHub's download servers sometimes answer with an odd error (e.g. 618) that curl --retry doesn't retry
+  until fetch -o "$d/$n" "$1"; do
+    i=$((i + 1)); [ $i -lt 4 ] || die "download failed: $1"
+    say "  download failed, retrying in $((i * 5)) s" >&2; sleep $((i * 5))
+  done
   printf '%s\n' "$d/$n"
 }
 extract() { # file -> dir
@@ -184,18 +188,20 @@ install_plugins() {
           rm -rf "$(cssdir "$1")/plugins/$cur"; mv "$(cssdir "$1")/plugins/disabled/$cur" "$(cssdir "$1")/plugins/$cur"
         fi
       done
-      j="$WORK/$k.json"; gh_release "$repo" "$tag" > "$j"
-      if [ "$all" = 1 ]; then urls=$(pick_assets "$j" "$inc" "$exc"); else urls=$(pick_asset "$j" "$inc" "$exc"); fi
+      # set -e does nothing inside "if ! ( ... )", so each step that can fail ends the subshell itself
+      j="$WORK/$k.json"; gh_release "$repo" "$tag" > "$j" || exit 1
+      if [ "$all" = 1 ]; then urls=$(pick_assets "$j" "$inc" "$exc") || exit 1; else urls=$(pick_asset "$j" "$inc" "$exc") || exit 1; fi
       folders=''
       for u in $urls; do
-        f=$(download "$u"); x=$(extract "$f")
+        f=$(download "$u") || exit 1; x=$(extract "$f") || exit 1
         if [ "$all" = 1 ] && [ -z "$(find "$x" -type f -name "$dll" | head -1)" ]; then d=''; else d=$dll; fi
-        for fo in $(install_plugin_zip "$1" "$f" "$d" | tr ';' ' '); do
+        got=$(install_plugin_zip "$1" "$f" "$d") || exit 1
+        for fo in $(printf '%s' "$got" | tr ';' ' '); do
           case ";$folders;" in *";$fo;"*) ;; *) folders="${folders:+$folders;}$fo" ;; esac
         done
       done
       [ -n "$(find "$(cssdir "$1")/plugins" -mindepth 2 -maxdepth 2 -type f -name "$dll" | grep -v '/disabled/' | head -1)" ] || die "$dll not found after install"
-      state_set "$1" "$k.folder" "$folders"; state_set "$1" "$k" "$(json_tag < "$j")"
+      state_set "$1" "$k.folder" "$folders" || exit 1; state_set "$1" "$k" "$(json_tag < "$j")" || exit 1
       say "  installed $(json_tag < "$j") -> plugins/$(printf '%s' "$folders" | sed 's#;#, plugins/#g')"
     ); then say "  WARNING: $k not installed"; fi
   done
