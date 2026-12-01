@@ -152,8 +152,13 @@ static WCHAR g_dataDir[MAX_PATH], g_ini[MAX_PATH], g_logFile[MAX_PATH], g_ps1[MA
 static volatile LONG g_busy = 0, g_running = 0, g_stopReq = 0;
 static HANDLE g_proc = NULL;
 
-static const WCHAR *MODES[4]   = { L"competitive", L"wingman", L"practice", L"retakes" };
-static const WCHAR *MODEUI[4]  = { L"Competitive (MatchZy)", L"Wingman (MatchZy)", L"Practice (MatchZy)", L"Retakes + InstaDefuse" };
+#define NMODES 6
+#define MODE_RETAKES 3
+#define MODE_DM 4
+#define MODE_ARENAS 5
+static const WCHAR *MODES[NMODES]  = { L"competitive", L"wingman", L"practice", L"retakes", L"deathmatch", L"arenas" };
+static const WCHAR *MODEUI[NMODES] = { L"Competitive (MatchZy)", L"Wingman (MatchZy)", L"Practice (MatchZy)", L"Retakes + InstaDefuse",
+                                       L"Deathmatch + expert bots", L"1v1 Arenas (K4-Arenas)" };
 static const int    TICKS[3]   = { 64, 128, 256 };
 
 /* ---------------------------------------------------------------- log */
@@ -222,7 +227,7 @@ static void LoadCfgToUi(void)
     RS(L"root", L"C:\\CS2Server", g_root); RS(L"steamcmd", L"C:\\CS2Server\\steamcmd", g_scmd); RS(L"name", L"My CS2 Server", g_name); RS(L"password", L"", g_pass);
     RS(L"rcon", L"", g_rcon); RS(L"map", L"de_dust2", g_map); RS(L"gslt", L"", g_gslt);
     RS(L"port", L"27015", g_port); RS(L"maxplayers", L"10", g_maxpl);
-    int mode = GetPrivateProfileIntW(L"server", L"mode", 0, g_ini); if (mode < 0 || mode > 3) mode = 0;
+    int mode = GetPrivateProfileIntW(L"server", L"mode", 0, g_ini); if (mode < 0 || mode >= NMODES) mode = 0;
     SendMessageW(g_mode, CB_SETCURSEL, mode, 0);
     int tick = GetPrivateProfileIntW(L"server", L"tick", 128, g_ini);
     SendMessageW(g_tick, CB_SETCURSEL, tick == 64 ? 0 : tick == 256 ? 2 : 1, 0);
@@ -310,17 +315,35 @@ static BOOL HasCss(const WCHAR *root)
     DWORD a = GetFileAttributesW(p); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
+/* a map given as a number is a Steam Workshop ID (loaded with +host_workshop_map) */
+static BOOL IsWorkshopId(const WCHAR *m)
+{
+    if (!m || !m[0]) return FALSE;
+    for (const WCHAR *q = m; *q; q++) if (*q < L'0' || *q > L'9') return FALSE;
+    return TRUE;
+}
+
 /* ------------------------------------------------------------- mode cfgs */
 static void WriteModeCfg(const Cfg *c)
 {
     WCHAR p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%s\\game\\csgo\\cfg\\cs2launcher_%s.cfg", c->root, MODES[c->mode]);
-    const char *body;
+    const char *body; char buf[1024];
     switch (c->mode) {
     case 0: body = "// CS2 128-Tick - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
     case 1: body = "// CS2 128-Tick - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
     case 2: body = "// CS2 128-Tick - practice (MatchZy practice mode; players can also type .prac)\nmatchzy_autostart_mode 2\nmp_autokick 0\n"; break;
-    default: body = "// CS2 128-Tick - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
+    case MODE_RETAKES: body = "// CS2 128-Tick - retakes (RetakesPlugin + InstaDefuse; bomb is auto-planted by Retakes)\n"
                     "mp_autokick 0\nsv_allow_votes 0\nbot_quota 0\nbot_kick\n"; break;
+    case MODE_DM:
+        /* expert bots fill every free slot; a joining player takes a bot's place */
+        snprintf(buf, sizeof buf, "// CS2 128-Tick - deathmatch (CS2-Deathmatch plugin + expert bots)\n"
+                 "mp_autokick 0\nsv_allow_votes 0\nmp_autoteambalance 0\nmp_limitteams 0\n"
+                 "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n",
+                 c->maxpl > 1 ? c->maxpl : 10);
+        body = buf; break;
+    default:
+        /* K4-Arenas writes its own game settings (cfg/K4-Arenas/gameconfig.cfg); its bots add-on puts a bot into an arena without an opponent */
+        body = "// CS2 128-Tick - 1v1 arenas (K4-Arenas + bots add-on)\nmp_autokick 0\nsv_allow_votes 0\nbot_difficulty 3\nbot_chatter off\n"; break;
     }
     FILE *f = _wfopen(p, L"wb"); if (f) { fputs(body, f); fclose(f); }
 }
@@ -768,8 +791,10 @@ static BOOL PrepareStart(const Cfg *c)
         }
     } else {
         if (!c->noplug) Log(L"Plugins are not installed (click Install plugins). Starting stock CS2.");
-        if (c->mode == 3) Log(L"WARNING: retakes mode needs the plugins.");
+        if (c->mode >= MODE_RETAKES) Log(L"WARNING: %s needs the plugins - click Install plugins.", MODEUI[c->mode]);
     }
+    if (c->mode == MODE_ARENAS && !IsWorkshopId(c->map))
+        Log(L"Note: 1v1 Arenas needs an arena map (am_...) for more than one pair. Put the map's Workshop ID in Map (the number in its Workshop link).");
     WriteModeCfg(c);
     Log(L"Steam server library:");
     if (!EnsureSteamClient(c)) { Log(L"ERROR: the server cannot start without it (\"No %hs\")", STEAMCLIENT_IFACE); return FALSE; }
@@ -791,13 +816,15 @@ static BOOL PrepareStart(const Cfg *c)
 
 static void BuildArgs(const Cfg *c, WCHAR *a, size_t n)
 {
-    static const int gt[4] = { 0, 0, 0, 0 }, gm[4] = { 1, 2, 1, 1 };
+    /* deathmatch = Valve's Deathmatch (game_type 1, game_mode 2), which the Deathmatch plugin builds on; arenas = competitive rules */
+    static const int gt[NMODES] = { 0, 0, 0, 0, 1, 0 }, gm[NMODES] = { 1, 2, 1, 1, 2, 1 };
     WCHAR host[200];
     if (c->tick > 64) _snwprintf(host, 200, L"%s [%d tick]", c->name, c->tick); else _snwprintf(host, 200, L"%s", c->name);
     for (WCHAR *q = host; *q; q++) if (*q == L'"') *q = L'\'';
     int k = _snwprintf(a, n, L"-dedicated -insecure -console -usercon -condebug -port %d -maxplayers %d "
-                             L"+game_type %d +game_mode %d +map %s +hostname \"%s\" +sv_fps_max %d",
-                       c->port, c->maxpl, gt[c->mode], gm[c->mode], c->map[0] ? c->map : L"de_dust2", host,
+                             L"+game_type %d +game_mode %d %s %s +hostname \"%s\" +sv_fps_max %d",
+                       c->port, c->maxpl, gt[c->mode], gm[c->mode], IsWorkshopId(c->map) ? L"+host_workshop_map" : L"+map",
+                       c->map[0] ? c->map : L"de_dust2", host,
                        c->tick == 64 ? 0 : c->tick);
     if (c->pass[0]) k += _snwprintf(a + k, n - k, L" +sv_password \"%s\"", c->pass);
     k += _snwprintf(a + k, n - k, L" +rcon_password \"%s\"", c->rcon[0] ? c->rcon : g_autoRcon);   /* RCON = how the launcher talks to the server */
@@ -1883,12 +1910,14 @@ static void PluginCheck(const Cfg *c)
             FileIn(c->root, L"game\\csgo\\addons\\metamod\\counterstrikesharp.vdf") ? L"" : L"  (addons\\metamod\\counterstrikesharp.vdf missing - Metamod will not load it)");
     WCHAR st[MAX_PATH]; _snwprintf(st, MAX_PATH, L"%s\\cs2launcher_components.txt", c->root);
     char *s = ReadFrom(st, 0, NULL);
-    static const char *K[3] = { "MatchZy", "Retakes", "InstaDefuse" };
-    BOOL want[3] = { c->mode != 3, c->mode == 3, c->mode == 3 };
-    for (int i = 0; i < 3; i++) {
+    #define NPLUG 5
+    static const char *K[NPLUG] = { "MatchZy", "Retakes", "InstaDefuse", "Deathmatch", "K4Arenas" };
+    BOOL want[NPLUG] = { c->mode < MODE_RETAKES, c->mode == MODE_RETAKES, c->mode == MODE_RETAKES, c->mode == MODE_DM, c->mode == MODE_ARENAS };
+    for (int i = 0; i < NPLUG; i++) {
         char key[40]; snprintf(key, sizeof key, "%s.folder=", K[i]);
         char *q = s ? strstr(s, key) : NULL; WCHAR folder[80] = L"";
-        if (q) { q += strlen(key); char f[80]; int n = 0; while (*q && *q != '\r' && *q != '\n' && n < 79) f[n++] = *q++; f[n] = 0; MultiByteToWideChar(CP_UTF8, 0, f, -1, folder, 80); }
+        /* several folders are separated by ';' (K4-Arenas + its bots add-on): show the first */
+        if (q) { q += strlen(key); char f[80]; int n = 0; while (*q && *q != '\r' && *q != '\n' && *q != ';' && n < 79) f[n++] = *q++; f[n] = 0; MultiByteToWideChar(CP_UTF8, 0, f, -1, folder, 80); }
         WCHAR on[MAX_PATH], off[MAX_PATH];
         _snwprintf(on, MAX_PATH, L"%s\\game\\csgo\\addons\\counterstrikesharp\\plugins\\%s", c->root, folder);
         _snwprintf(off, MAX_PATH, L"%s\\game\\csgo\\addons\\counterstrikesharp\\plugins\\disabled\\%s", c->root, folder);
@@ -1914,13 +1943,14 @@ static void PluginCheck(const Cfg *c)
     BOOL unknownMeta = HasI(all, "Unknown command \"meta\"") || HasI(all, "Unknown command 'meta'");
     BOOL mmOk = !unknownMeta && (HasI(all, "Listing") || HasI(all, "Metamod") || HasI(all, "plugin"));
     BOOL cssOk = HasI(all, "CounterStrikeSharp") && !HasI(all, "Unknown command \"css_plugins\"");
-    BOOL ld[3] = { HasI(all, "MatchZy"), HasI(all, "Retakes"), HasI(all, "InstaDefuse") || HasI(all, "Instadefuse") || HasI(all, "Insta Defuse") };
+    BOOL ld[NPLUG] = { HasI(all, "MatchZy"), HasI(all, "Retakes"), HasI(all, "InstaDefuse") || HasI(all, "Instadefuse") || HasI(all, "Insta Defuse"),
+                       HasI(all, "Deathmatch"), HasI(all, "K4-Arenas") || HasI(all, "K4 - Arenas") };
     if (!mv && !cv) InfoAdd(L"  (RCON did not answer - wait a few seconds after Start and press Check again)");
     else {
         InfoAdd(L"  RESULT:");
         InfoAdd(L"    Metamod             %s", mmOk ? L"LOADED" : L"NOT LOADED");
         InfoAdd(L"    CounterStrikeSharp  %s", cssOk ? L"LOADED" : L"NOT LOADED");
-        for (int i = 0; i < 3; i++) InfoAdd(L"    %-19hs %s%s", K[i], ld[i] ? L"LOADED" : L"not loaded", want[i] && !ld[i] ? L"   <-- PROBLEM: this mode needs it" : (!want[i] && ld[i] ? L"   <-- should be off in this mode" : L""));
+        for (int i = 0; i < NPLUG; i++) InfoAdd(L"    %-19hs %s%s", K[i], ld[i] ? L"LOADED" : L"not loaded", want[i] && !ld[i] ? L"   <-- PROBLEM: this mode needs it" : (!want[i] && ld[i] ? L"   <-- should be off in this mode" : L""));
         if (!mmOk) InfoAdd(L"    Metamod did not load: check the gameinfo.gi line, \"Run without plugins\", or that this Metamod build supports CS2 %hs.", TP_BUILD_1420_NAME);
         else if (!cssOk) InfoAdd(L"    CounterStrikeSharp did not load: usually a version that does not support this CS2 build yet, or a missing Visual C++ runtime. See errors below.");
     }
@@ -2306,7 +2336,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         LBL(L"Slots:", 515, y, 32); g_maxpl = EDT(ID_MAXPL, 550, y, 60, ES_NUMBER); y += 30;
         LBL(L"Game mode:", 10, y, 90);
         g_mode = Mk(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 0, 105, y, 220, 200, ID_MODE);
-        for (int i = 0; i < 4; i++) SendMessageW(g_mode, CB_ADDSTRING, 0, (LPARAM)MODEUI[i]);
+        for (int i = 0; i < NMODES; i++) SendMessageW(g_mode, CB_ADDSTRING, 0, (LPARAM)MODEUI[i]);
         LBL(L"Tick:", 340, y, 40);
         g_tick = Mk(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 0, 385, y, 120, 200, ID_TICK);
         SendMessageW(g_tick, CB_ADDSTRING, 0, (LPARAM)L"64 (stock)");

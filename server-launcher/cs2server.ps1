@@ -1,7 +1,7 @@
 # cs2server.ps1 - helper for CS2 Server Launcher (plugins, modes, metamod, checks).
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File cs2server.ps1 <action> <serverRoot> [arg]
-#   install-plugins <root>        download + install Metamod, CSS, MatchZy, Retakes, InstaDefuse
-#   set-mode <root> <mode>        competitive|wingman|practice|retakes  (moves plugins in/out of disabled)
+#   install-plugins <root>        download + install Metamod, CSS, MatchZy, Retakes, InstaDefuse, Deathmatch, K4-Arenas
+#   set-mode <root> <mode>        competitive|wingman|practice|retakes|deathmatch|arenas  (moves plugins in/out of disabled)
 #   metamod <root> on|off         add/remove the Metamod line in gameinfo.gi
 #   check <root>                  CS2 build vs latest CounterStrikeSharp / plugin versions
 #   steamcmd <dir>                download SteamCMD into <dir> (the chosen SteamCMD folder)
@@ -19,7 +19,14 @@ $Pins = @{
   MatchZy     = @{ repo = 'shobhit-pathak/MatchZy';  tag = '0.9.3'; include = '*.zip'; exclude = '*cssharp*'; dll = 'MatchZy.dll' }
   Retakes     = @{ repo = 'B3none/cs2-retakes';      tag = '3.1.2'; include = 'RetakesPlugin*.zip'; exclude = '*no-map-configs*'; dll = 'RetakesPlugin.dll' }
   InstaDefuse = @{ repo = 'B3none/cs2-instadefuse';  tag = '2.0.0'; include = '*.zip'; exclude = '*source*'; dll = '*nstadefuse*.dll' }
+  # all = every matching zip of the release (K4-Arenas ships the plugin, its bots add-on and a shared API separately)
+  Deathmatch  = @{ repo = 'NockyCZ/CS2-Deathmatch';  tag = $null;   include = '*.zip'; exclude = '*source*'; dll = 'Deathmatch.dll'; all = $true }
+  K4Arenas    = @{ repo = 'KitsuneLab-Development/K4-Arenas'; tag = '2.0.8'; include = '*.zip'; exclude = '*source*'; dll = 'K4-Arenas.dll'; all = $true }
 }
+$PluginKeys = @('MatchZy', 'Retakes', 'InstaDefuse', 'Deathmatch', 'K4Arenas')
+# plugins each mode runs; every other plugin is moved to plugins\disabled
+$ModePlugins = @{ competitive = @('MatchZy'); wingman = @('MatchZy'); practice = @('MatchZy'); retakes = @('Retakes', 'InstaDefuse');
+                  deathmatch = @('Deathmatch'); arenas = @('K4Arenas') }
 $Hdr = @{ 'User-Agent' = 'cs2-server-launcher'; 'Accept' = 'application/vnd.github+json' }
 
 function Csgo($r) { Join-Path $r 'game\csgo' }
@@ -37,10 +44,11 @@ function Get-Release($repo, $tag) {
   }
 }
 
-function Pick-Asset($rel, $include, $exclude) {
-  $a = $rel.assets | Where-Object { $_.name -like $include -and -not ($exclude -and $_.name -like $exclude) } | Select-Object -First 1
+function Pick-Asset($rel, $include, $exclude, [switch]$All) {
+  $a = @($rel.assets | Where-Object { $_.name -like $include -and -not ($exclude -and $_.name -like $exclude) })
   if (-not $a) { throw "No asset matching $include in $($rel.tag_name): $(( $rel.assets | ForEach-Object name) -join ', ')" }
-  return $a
+  if ($All) { return $a }
+  return $a[0]
 }
 
 # Short work folder: CounterStrikeSharp's bundled .NET has very deep paths, and Windows
@@ -115,8 +123,8 @@ function Install-PluginZip($root, $file, $dllPattern) {
       if (Test-Path $cfg) { Merge $cfg (Join-Path (Csgo $root) 'cfg'); Remove-Item (Join-Path $css 'cfg') -Recurse -Force -ErrorAction SilentlyContinue }
     }
     else {
-      $dll = Get-ChildItem -Path $x -Recurse -Filter $dllPattern | Select-Object -First 1
-      if (-not $dll) { throw "no $dllPattern in $file" }
+      $dll = Get-ChildItem -Path $x -Recurse -Filter $(if ($dllPattern) { $dllPattern } else { '*.dll' }) | Select-Object -First 1
+      if (-not $dll) { throw "no plugin dll in $file" }
       $dir = $dll.Directory
       if ($dir.FullName -eq (Get-Item $x).FullName) {
         $name = [IO.Path]::GetFileNameWithoutExtension($dll.Name)
@@ -124,10 +132,17 @@ function Install-PluginZip($root, $file, $dllPattern) {
       } else { Merge $dir.FullName (Join-Path $css "plugins\$($dir.Name)") }
     }
   }
-  $found = Get-ChildItem -Path (Join-Path $css 'plugins') -Recurse -Filter $dllPattern -ErrorAction SilentlyContinue |
-           Where-Object { $_.Directory.Parent.Name -eq 'plugins' } | Select-Object -First 1
-  if (-not $found) { throw "installed, but $dllPattern not found under plugins" }
-  return $found.Directory.Name
+  # plugin folders this zip filled: plugins\<folder>\<dll from the zip>
+  $names = Get-ChildItem -Path $x -Recurse -Filter '*.dll' | ForEach-Object Name | Select-Object -Unique
+  $folders = @(Get-ChildItem -Path (Join-Path $css 'plugins') -Directory | Where-Object { $_.Name -ne 'disabled' } |
+             Where-Object { $d = $_.FullName; $names | Where-Object { Test-Path -LiteralPath (Join-Path $d $_) } } | ForEach-Object Name)
+  if ($dllPattern) {
+    $found = Get-ChildItem -Path (Join-Path $css 'plugins') -Recurse -Filter $dllPattern -ErrorAction SilentlyContinue |
+             Where-Object { $_.Directory.Parent.Name -eq 'plugins' } | Select-Object -First 1
+    if (-not $found) { throw "installed, but $dllPattern not found under plugins" }
+    if ($folders -notcontains $found.Directory.Name) { $folders += $found.Directory.Name }
+  }
+  return $folders
 }
 
 function Save-State($root, $h) {
@@ -192,22 +207,34 @@ function Install-Plugins($root) {
   $state['counterstrikesharp'] = $rel.tag_name
   Say "  installed $($rel.tag_name) ($($rel.published_at))"
   New-Item -ItemType Directory -Force -Path (Join-Path (CssDir $root) 'plugins\disabled') | Out-Null
-  foreach ($k in 'MatchZy', 'Retakes', 'InstaDefuse') {
+  foreach ($k in $PluginKeys) {
     $p = $Pins[$k]
-    Say "$k $($p.tag)"
+    Say "$k $(if ($p.tag) { $p.tag } else { '(latest)' })"
     # if it is currently disabled, bring it back first so the update lands in one place
-    $cur = $state["$k.folder"]
-    if ($cur) {
+    foreach ($cur in ([string]$state["$k.folder"] -split ';' | Where-Object { $_ })) {
       $dis = Join-Path (CssDir $root) "plugins\disabled\$cur"
-      if (Test-Path $dis) { Move-Item $dis (Join-Path (CssDir $root) "plugins\$cur") -Force }
+      $on = Join-Path (CssDir $root) "plugins\$cur"
+      if (Test-Path $dis) { if (Test-Path $on) { Remove-Item $on -Recurse -Force }; Move-Item $dis $on -Force }
     }
-    $rel = Get-Release $p.repo $p.tag
-    $a = Pick-Asset $rel $p.include $p.exclude
-    $f = Download $a.browser_download_url $a.name
-    $folder = Install-PluginZip $root $f $p.dll
-    $state["$k.folder"] = $folder
-    $state[$k] = $rel.tag_name
-    Say "  installed $($rel.tag_name) -> plugins\$folder"
+    try {
+      $rel = Get-Release $p.repo $p.tag
+      $assets = if ($p.all) { Pick-Asset $rel $p.include $p.exclude -All } else { @(Pick-Asset $rel $p.include $p.exclude) }
+      $folders = @()
+      foreach ($a in $assets) {
+        $f = Download $a.browser_download_url $a.name
+        $main = @(Get-ChildItem -Path (Expand-Any $f) -Recurse -Filter $p.dll).Count -gt 0
+        $folders += Install-PluginZip $root $f $(if ($main -or -not $p.all) { $p.dll } else { $null })
+        Say "  $($a.name)"
+      }
+      $folders = @($folders | Select-Object -Unique)
+      if (-not (Get-ChildItem -Path (Join-Path (CssDir $root) 'plugins') -Recurse -Filter $p.dll -ErrorAction SilentlyContinue)) { throw "$($p.dll) not found after install" }
+      $state["$k.folder"] = $folders -join ';'
+      $state[$k] = $rel.tag_name
+      Say "  installed $($rel.tag_name) -> plugins\$($folders -join ', plugins\')"
+    } catch {
+      # one plugin failing must not stop the others (modes that need it then warn)
+      Say "  WARNING: $k not installed: $($_.Exception.Message)"
+    }
   }
   if ($state['Retakes.folder']) {
     $mc = Get-ChildItem -Path (Join-Path (CssDir $root) "plugins\$($state['Retakes.folder'])") -Recurse -Filter '*.json' -ErrorAction SilentlyContinue |
@@ -223,21 +250,23 @@ function Set-Mode($root, $mode) {
   $state = Load-State $root
   $css = CssDir $root
   if (-not (Test-Path $css)) { Say "Plugins not installed; mode $mode uses stock CS2 only"; return }
-  $want = switch ($mode) {
-    'retakes' { @('Retakes', 'InstaDefuse') }
-    default   { @('MatchZy') }
-  }
+  $want = $ModePlugins[$mode]; if (-not $want) { $want = @('MatchZy') }
   $dis = Join-Path $css 'plugins\disabled'; New-Item -ItemType Directory -Force -Path $dis | Out-Null
-  foreach ($k in 'MatchZy', 'Retakes', 'InstaDefuse') {
-    $folder = $state["$k.folder"]; if (-not $folder) { continue }
-    $on = Join-Path $css "plugins\$folder"; $off = Join-Path $dis $folder
-    if ($want -contains $k) {
-      if (Test-Path $off) { if (Test-Path $on) { Remove-Item $on -Recurse -Force }; Move-Item $off $on }
-      if (Test-Path $on) { Say "  $k enabled" } else { Say "  WARNING: $k not installed" }
-    } else {
-      if (Test-Path $on) { if (Test-Path $off) { Remove-Item $off -Recurse -Force }; Move-Item $on $off }
-      Say "  $k disabled"
+  foreach ($k in $PluginKeys) {
+    $folders = @([string]$state["$k.folder"] -split ';' | Where-Object { $_ })
+    if (-not $folders) { if ($want -contains $k) { Say "  WARNING: $k not installed - click Install plugins" }; continue }
+    $ok = $true
+    foreach ($folder in $folders) {
+      $on = Join-Path $css "plugins\$folder"; $off = Join-Path $dis $folder
+      if ($want -contains $k) {
+        if (Test-Path $off) { if (Test-Path $on) { Remove-Item $on -Recurse -Force }; Move-Item $off $on }
+        if (-not (Test-Path $on)) { $ok = $false }
+      } else {
+        if (Test-Path $on) { if (Test-Path $off) { Remove-Item $off -Recurse -Force }; Move-Item $on $off }
+      }
     }
+    if ($want -contains $k) { if ($ok) { Say "  $k enabled" } else { Say "  WARNING: $k not installed - click Install plugins" } }
+    else { Say "  $k disabled" }
   }
   Say "MODE_OK $mode"
 }
@@ -259,16 +288,16 @@ function Check($root) {
     Say "Latest CounterStrikeSharp: $($rel.tag_name) ($($pub.ToString('yyyy-MM-dd'))); installed: $($state['counterstrikesharp'])"
     if ($cs2date -and $cs2date.Date -gt $pub.Date) {
       Say "WARNING: CS2 ($($cs2date.ToString('yyyy-MM-dd'))) is newer than the latest CounterStrikeSharp. No newer CounterStrikeSharp is out yet."
-      Say "         MatchZy, Retakes and InstaDefuse all need it. If the server crashes on start, tick 'Run without plugins'."
+      Say "         All the plugins (MatchZy, Retakes, InstaDefuse, Deathmatch, K4-Arenas) need it. If the server crashes on start, tick 'Run without plugins'."
     } elseif ($state['counterstrikesharp'] -and $state['counterstrikesharp'] -ne $rel.tag_name) {
       Say "UPDATE: CounterStrikeSharp $($rel.tag_name) is available - click Install plugins."
     } else { Say "CounterStrikeSharp is up to date." }
   } catch { Say "Could not check CounterStrikeSharp: $($_.Exception.Message)" }
-  foreach ($k in 'MatchZy', 'Retakes', 'InstaDefuse') {
+  foreach ($k in $PluginKeys) {
     $p = $Pins[$k]
     try {
       $l = Get-Release $p.repo $null
-      $note = if ($l.tag_name -replace '^v', '' -ne $p.tag) { "  (newer release $($l.tag_name) exists; launcher pins $($p.tag))" } else { '' }
+      $note = if ($p.tag -and ($l.tag_name -replace '^v', '') -ne $p.tag) { "  (newer release $($l.tag_name) exists; launcher pins $($p.tag))" } else { '' }
       Say "${k}: installed $($state[$k]); latest $($l.tag_name)$note"
     } catch { Say "${k}: could not check ($($_.Exception.Message))" }
   }

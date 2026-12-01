@@ -1,6 +1,6 @@
 # CS2 128-Tick Linux Server (`cs2-server`) 1.0
 
-Command-line tool for a CS2 dedicated server on Linux: the Linux counterpart of the Windows Server Launcher, as one static x86-64 binary. It handles SteamCMD install and updates, the 64 / 128 / 256 tick patch, MatchZy / Retakes + InstaDefuse modes, RCON, players, admins and matches.
+Command-line tool for a CS2 dedicated server on Linux: the Linux counterpart of the Windows Server Launcher, as one static x86-64 binary. It handles SteamCMD install and updates, the 64 / 128 / 256 tick patch, MatchZy / Retakes + InstaDefuse / Deathmatch / 1v1 Arenas modes, RCON, players, admins and matches.
 
 > [!WARNING]
 > LAN / `-insecure` servers only. Never anything that touches official Valve or VAC servers. Players must use the Client Launcher at the **same** tick rate.
@@ -29,7 +29,8 @@ Any other build is refused with nothing changed, and `--tick 64` always works. *
 
 ```sh
 ./cs2-server install                   # SteamCMD into ~/steamcmd, server into ~/cs2-server (~35 GB)
-./cs2-server plugins                   # Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0
+./cs2-server plugins                   # Metamod, CounterStrikeSharp, MatchZy 0.9.3, Retakes 3.1.2, InstaDefuse 2.0.0,
+                                       # CS2-Deathmatch (latest), K4-Arenas 2.0.8 + bots add-on
 ./cs2-server start --tick 128 --mode competitive --map de_mirage --password secret
 ```
 
@@ -42,7 +43,7 @@ Any other build is refused with nothing changed, and `--tick 64` always works. *
 | `config show` / `config set <key> <value>` | keys: root, steamcmd, tick, mode, map, port, maxplayers, name, lan, noplugins, password, rcon, gslt |
 | `install` | SteamCMD install / update (app 730), restores 64 tick first, copies `steamclient.so` to `~/.steam/sdk64` |
 | `plugins`, `check` | install or update plugins / compare installed versions with the latest |
-| `mode competitive\|wingman\|practice\|retakes` | MatchZy modes, or Retakes + InstaDefuse; never both active |
+| `mode competitive\|wingman\|practice\|retakes\|deathmatch\|arenas` | only the plugins of the mode are loaded. `deathmatch`: CS2-Deathmatch with expert bots filling the free slots. `arenas`: K4-Arenas 1v1 ladder with bots; needs an `am_` Workshop map: `--map <Workshop ID>` (a numeric map is loaded with `+host_workshop_map`) |
 | `start [--tick --mode --map --port --maxplayers --name --password --rcon --lan\|--internet --gslt --noplugins]` | options are saved |
 | `stop`, `status`, `systemd` | |
 | `tick`, `patch <128\|256>`, `restore` | tick state, patch, exact restore |
