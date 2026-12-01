@@ -1,6 +1,6 @@
 # CS2128Vote
 
-The Server Launchers' own [CounterStrikeSharp](https://github.com/roflmuffin/CounterStrikeSharp) plugin: `!rtv` (rock the vote) and `!rtg` (rock the gamemode), with the rules of the CS:GO Legacy Server Pack.
+The Server Launchers' own [CounterStrikeSharp](https://github.com/roflmuffin/CounterStrikeSharp) plugin: `!rtv` (rock the vote) and `!rtg` (rock the gamemode), with the rules of the CS:GO Legacy Server Pack. It also gives **infinite ammo in deathmatch and arenas** (`sv_infinite_ammo 1` without `sv_cheats`: the cheat flag is taken off that one ConVar; other modes get it back, switched off).
 
 The launchers copy it into `game/csgo/addons/counterstrikesharp/plugins/CS2128Vote/` on every Start, in every mode. It reads `game/csgo/cfg/cs2launcher/`:
 

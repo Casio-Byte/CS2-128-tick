@@ -32,12 +32,14 @@ Supported CS2 build: **1.42.0.1 (Nov 23 2026)**. Other builds are refused for 12
 | Competitive / Wingman | MatchZy |
 | Practice | MatchZy in practice mode (`matchzy_autostart_mode 2`); players can also type `.prac` |
 | Retakes + InstaDefuse | RetakesPlugin + InstaDefuse; the bomb is auto-planted by Retakes |
-| Deathmatch + expert bots | CS2-Deathmatch on Valve's Deathmatch rules (`game_type 1`, `game_mode 2`). Bots on the hardest difficulty (`bot_difficulty 3`) fill every free slot (Slots); a player who joins takes a bot's place. **AK-47 + Desert Eagle only** (no buy menu). In chat: `!hs` headshot only |
-| 1v1 Arenas (K4-Arenas) | K4-Arenas ladder: winners move up an arena, losers down. Its bots add-on puts an expert bot in an arena with no opponent. Every round is **AK-47 + Desert Eagle** (no warmup with random weapons, no 2v2/3v3 rounds). In chat: `!challenge`. Needs an arena map, see below |
+| Deathmatch + expert bots | CS2-Deathmatch on Valve's Deathmatch rules (`game_type 1`, `game_mode 2`). Bots on the hardest difficulty (`bot_difficulty 3`) fill every free slot (Slots); a player who joins takes a bot's place. **AK-47 + Desert Eagle only** (no buy menu), **infinite ammo**. In chat: `!hs` headshot only |
+| 1v1 Arenas (K4-Arenas) | K4-Arenas ladder: winners move up an arena, losers down. Its bots add-on puts an expert bot in an arena with no opponent. Every round is **AK-47 + Desert Eagle** (no warmup with random weapons, no 2v2/3v3 rounds), **infinite ammo**. In chat: `!challenge`. Needs an arena map, see below |
 
 **Maps for 1v1 Arenas.** Arenas need an `am_` map with many small arenas, from the Steam Workshop. Type the map's Workshop ID (the number at the end of its Workshop link) in **Map**; a map given as a number is loaded with `+host_workshop_map`, which works for any mode. On a normal map K4-Arenas finds only one arena. Player preferences are kept until the map changes (K4-Arenas saves them only with a MySQL database, which the launcher doesn't set up).
 
 **Weapons in Deathmatch and 1v1 Arenas.** On every Start in these modes the launcher writes the plugin's settings file (`addons\counterstrikesharp\configs\plugins\Deathmatch\Deathmatch.json` or `...\K4-Arenas\K4-Arenas.json`) with AK-47 + Desert Eagle only; the knife stays. A settings file that was there before is kept once as `*.before-launcher`.
+
+**Infinite ammo** (Deathmatch and 1v1 Arenas) comes from the launcher's CS2128Vote plugin: `sv_infinite_ammo 1` normally needs `sv_cheats 1`, which would unlock noclip and other cheats for everyone, so the plugin takes the cheat flag off that one setting instead. You still reload; the reserve never runs out. In every other mode it is switched off again.
 
 Only the plugins the mode needs are loaded. Before every Start, the plugins the mode doesn't use are moved to `addons\counterstrikesharp\plugins\disabled`. Mode settings are written to `game\csgo\cfg\cs2launcher_<mode>.cfg` on every Start.
 

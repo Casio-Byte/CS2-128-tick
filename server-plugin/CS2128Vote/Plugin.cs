@@ -1,4 +1,5 @@
 // CS2 128-Tick Vote - !rtv (rock the vote) and !rtg (rock the gamemode) for the CS2 128-Tick Server Launcher.
+// Also: infinite ammo in deathmatch and 1v1 arenas, without sv_cheats.
 // Same rules as the CS:GO pack: 60 % of the players, up to 6 maps of the current mode (or 8 modes) plus "Stay",
 // no vote during a live competitive / wingman match.
 //
@@ -32,7 +33,7 @@ public class VotePlugin : BasePlugin
     public override string ModuleName => "CS2 128-Tick Vote";
     public override string ModuleVersion => "1.0.0";
     public override string ModuleAuthor => "Casio-Byte";
-    public override string ModuleDescription => "!rtv and !rtg for the CS2 128-Tick Server Launcher";
+    public override string ModuleDescription => "!rtv and !rtg for the CS2 128-Tick Server Launcher; infinite ammo in deathmatch / arenas";
 
     public FakeConVar<bool> RtvEnabled = new("cs2l_rtv_enabled", "1 = !rtv and !rtg allowed", true);
     public FakeConVar<float> RtvRatio = new("cs2l_rtv_ratio", "share of players needed to start a vote", 0.6f);
@@ -64,7 +65,24 @@ public class VotePlugin : BasePlugin
         AddCommandListener("say", OnSay);
         AddCommandListener("say_team", OnSay);
         ReadFiles();
+        ApplyAmmo();
         if (hotReload) _mapStart = DateTime.UtcNow.AddSeconds(-60);
+    }
+
+    // ------------------------------------------------------------------ infinite ammo (deathmatch, arenas)
+    // sv_infinite_ammo is cheat-protected; turning sv_cheats on would unlock noclip etc. for everyone, so the cheat flag is
+    // taken off this one ConVar instead. Other modes get it back, switched off.
+    void ApplyAmmo()
+    {
+        var cv = ConVar.Find("sv_infinite_ammo");
+        if (cv == null) { Logger.LogWarning("sv_infinite_ammo not found"); return; }
+        bool on = _mode is "deathmatch" or "arenas";
+        try
+        {
+            if (on) { cv.Flags &= ~ConVarFlags.FCVAR_CHEAT; cv.SetValue(1); }
+            else if (!cv.Flags.HasFlag(ConVarFlags.FCVAR_CHEAT)) { cv.SetValue(0); cv.Flags |= ConVarFlags.FCVAR_CHEAT; }
+        }
+        catch (Exception e) { Logger.LogError(e, "setting sv_infinite_ammo"); }
     }
 
     // ------------------------------------------------------------------ files
@@ -113,6 +131,8 @@ public class VotePlugin : BasePlugin
         _rtv.Clear(); _rtg.Clear(); _voteRunning = false;
         _mapStart = DateTime.UtcNow; _nextVoteAllowed = DateTime.UtcNow;
         ReadFiles();
+        ApplyAmmo();
+        AddTimer(3, ApplyAmmo);            // after the mode cfgs and the other plugins' settings
         if (_pendingWorkshop != 0)
         {
             _workshopNames[_pendingWorkshop] = map;
