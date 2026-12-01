@@ -43,7 +43,7 @@ Any other build is refused with nothing changed, and `--tick 64` always works. *
 | `config show` / `config set <key> <value>` | keys: root, steamcmd, tick, mode, map, port, maxplayers, name, lan, noplugins, password, rcon, gslt |
 | `install` | SteamCMD install / update (app 730), restores 64 tick first, copies `steamclient.so` to `~/.steam/sdk64` |
 | `plugins`, `check` | install or update plugins / compare installed versions with the latest |
-| `mode competitive\|wingman\|practice\|retakes\|deathmatch\|arenas` | only the plugins of the mode are loaded. `deathmatch`: CS2-Deathmatch with expert bots filling the free slots. `arenas`: K4-Arenas 1v1 ladder with bots; needs an `am_` Workshop map: `--map <Workshop ID>` (a numeric map is loaded with `+host_workshop_map`) |
+| `mode competitive\|wingman\|practice\|retakes\|deathmatch\|arenas` | only the plugins of the mode are loaded. `deathmatch`: CS2-Deathmatch with expert bots filling the free slots. `arenas`: K4-Arenas 1v1 ladder with bots. Both: AK-47 + Desert Eagle only (the plugin's settings file is written on every start; an earlier one is kept once as `*.before-launcher`). `arenas` needs an `am_` Workshop map: `--map <Workshop ID>` (a numeric map is loaded with `+host_workshop_map`) |
 | `start [--tick --mode --map --port --maxplayers --name --password --rcon --lan\|--internet --gslt --noplugins]` | options are saved |
 | `stop`, `status`, `systemd` | |
 | `tick`, `patch <128\|256>`, `restore` | tick state, patch, exact restore |

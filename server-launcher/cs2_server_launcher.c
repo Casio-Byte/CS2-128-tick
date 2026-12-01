@@ -338,14 +338,83 @@ static void WriteModeCfg(const Cfg *c)
         /* expert bots fill every free slot; a joining player takes a bot's place */
         snprintf(buf, sizeof buf, "// CS2 128-Tick - deathmatch (CS2-Deathmatch plugin + expert bots)\n"
                  "mp_autokick 0\nsv_allow_votes 0\nmp_autoteambalance 0\nmp_limitteams 0\n"
-                 "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n",
+                 "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n"
+                 "mp_ct_default_primary weapon_ak47\nmp_t_default_primary weapon_ak47\nmp_ct_default_secondary weapon_deagle\nmp_t_default_secondary weapon_deagle\n"
+                 "mp_buy_anywhere 0\nmp_buytime 0\nmp_warmuptime 0\nmp_warmup_end\n",
                  c->maxpl > 1 ? c->maxpl : 10);
         body = buf; break;
     default:
         /* K4-Arenas writes its own game settings (cfg/K4-Arenas/gameconfig.cfg); its bots add-on puts a bot into an arena without an opponent */
-        body = "// CS2 128-Tick - 1v1 arenas (K4-Arenas + bots add-on)\nmp_autokick 0\nsv_allow_votes 0\nbot_difficulty 3\nbot_chatter off\n"; break;
+        body = "// CS2 128-Tick - 1v1 arenas (K4-Arenas + bots add-on; AK-47 + Desert Eagle rounds)\nmp_autokick 0\nsv_allow_votes 0\nbot_difficulty 3\nbot_chatter off\n"
+               "mp_warmuptime 0\nmp_warmup_end\n"; break;
     }
     FILE *f = _wfopen(p, L"wb"); if (f) { fputs(body, f); fclose(f); }
+}
+
+/* Deathmatch and 1v1 Arenas: AK-47 + Desert Eagle only. The plugins read these files at load; settings left out keep
+   the plugin's defaults. Written on every Start in those modes; a config that was there before is kept once as *.before-launcher */
+static const char DM_WEAPONS_JSON[] =
+"{\n"
+"  \"Gameplay Settings\": {\n"
+"    \"Custom Modes\": true,\n"
+"    \"Random Selection Of Modes\": false,\n"
+"    \"Map Start Custom Mode\": 0,\n"
+"    \"Allow Buymenu\": false\n"
+"  },\n"
+"  \"General Settings\": {\n"
+"    \"Hide New Mode Countdown\": true\n"
+"  },\n"
+"  \"Weapons Restrict\": {\n"
+"    \"Weapons\": {}\n"
+"  },\n"
+"  \"Custom Modes\": {\n"
+"    \"0\": {\n"
+"      \"Name\": \"AK-47 + Desert Eagle\",\n"
+"      \"Interval\": 86400,\n"
+"      \"Armor\": 2,\n"
+"      \"OnlyHS\": false,\n"
+"      \"KnifeDamage\": true,\n"
+"      \"RandomWeapons\": false,\n"
+"      \"CenterMessageText\": \"\",\n"
+"      \"PrimaryWeapons\": [ \"weapon_ak47\" ],\n"
+"      \"SecondaryWeapons\": [ \"weapon_deagle\" ],\n"
+"      \"Utilities\": [],\n"
+"      \"ExecuteCommands\": []\n"
+"    }\n"
+"  },\n"
+"  \"ConfigVersion\": 1\n"
+"}\n";
+static const char K4_WEAPONS_JSON[] =
+"{\n"
+"  \"round-settings\": [\n"
+"    {\n"
+"      \"TranslationName\": \"k4.rounds.rifle\",\n"
+"      \"TeamSize\": 1,\n"
+"      \"PrimaryWeapon\": \"weapon_ak47\",\n"
+"      \"SecondaryWeapon\": \"weapon_deagle\",\n"
+"      \"UsePreferredPrimary\": false,\n"
+"      \"UsePreferredSecondary\": false,\n"
+"      \"Armor\": true,\n"
+"      \"Helmet\": true,\n"
+"      \"EnabledByDefault\": true\n"
+"    }\n"
+"  ],\n"
+"  \"ConfigVersion\": 10\n"
+"}\n";
+static void WritePluginCfg(const Cfg *c)
+{
+    const WCHAR *dir, *name; const char *body;
+    if (c->mode == MODE_DM) { dir = L"Deathmatch"; name = L"Deathmatch.json"; body = DM_WEAPONS_JSON; }
+    else if (c->mode == MODE_ARENAS) { dir = L"K4-Arenas"; name = L"K4-Arenas.json"; body = K4_WEAPONS_JSON; }
+    else return;
+    WCHAR d[MAX_PATH], p[MAX_PATH], bak[MAX_PATH];
+    _snwprintf(d, MAX_PATH, L"%s\\game\\csgo\\addons\\counterstrikesharp\\configs\\plugins\\%s", c->root, dir);
+    _snwprintf(p, MAX_PATH, L"%s\\%s", d, name); _snwprintf(bak, MAX_PATH, L"%s.before-launcher", p);
+    SHCreateDirectoryExW(NULL, d, NULL);
+    if (tp_exists(p) && !tp_exists(bak)) CopyFileW(p, bak, TRUE);
+    FILE *f = _wfopen(p, L"wb");
+    if (f) { fputs(body, f); fclose(f); Log(L"Weapons: AK-47 + Desert Eagle only (%s).", name); }
+    else Log(L"WARNING: cannot write %s - the plugin keeps its own weapon settings.", p);
 }
 
 /* ------------------------------------------------------------- jobs */
@@ -796,6 +865,7 @@ static BOOL PrepareStart(const Cfg *c)
     if (c->mode == MODE_ARENAS && !IsWorkshopId(c->map))
         Log(L"Note: 1v1 Arenas needs an arena map (am_...) for more than one pair. Put the map's Workshop ID in Map (the number in its Workshop link).");
     WriteModeCfg(c);
+    WritePluginCfg(c);
     Log(L"Steam server library:");
     if (!EnsureSteamClient(c)) { Log(L"ERROR: the server cannot start without it (\"No %hs\")", STEAMCLIENT_IFACE); return FALSE; }
     if (Preflight(c) && !c->debug) Log(L"Starting anyway - the problems above are the likely cause if it fails.");

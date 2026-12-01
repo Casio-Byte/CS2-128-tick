@@ -198,14 +198,90 @@ static void WriteModeCfg(const Cfg *c)
         /* expert bots fill every free slot; a joining player takes a bot's place */
         snprintf(buf, sizeof buf, "// CS2 128-Tick - deathmatch (CS2-Deathmatch plugin + expert bots)\n"
                  "mp_autokick 0\nsv_allow_votes 0\nmp_autoteambalance 0\nmp_limitteams 0\n"
-                 "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n",
+                 "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n"
+                 "mp_ct_default_primary weapon_ak47\nmp_t_default_primary weapon_ak47\nmp_ct_default_secondary weapon_deagle\nmp_t_default_secondary weapon_deagle\n"
+                 "mp_buy_anywhere 0\nmp_buytime 0\nmp_warmuptime 0\nmp_warmup_end\n",
                  c->maxpl > 1 ? c->maxpl : 10);
         body = buf; break;
     default:
         /* K4-Arenas writes its own game settings (cfg/K4-Arenas/gameconfig.cfg); its bots add-on puts a bot into an arena without an opponent */
-        body = "// CS2 128-Tick - 1v1 arenas (K4-Arenas + bots add-on)\nmp_autokick 0\nsv_allow_votes 0\nbot_difficulty 3\nbot_chatter off\n"; break;
+        body = "// CS2 128-Tick - 1v1 arenas (K4-Arenas + bots add-on; AK-47 + Desert Eagle rounds)\nmp_autokick 0\nsv_allow_votes 0\nbot_difficulty 3\nbot_chatter off\n"
+               "mp_warmuptime 0\nmp_warmup_end\n"; break;
     }
     FILE *f = fopen(p, "wb"); if (f) { fputs(body, f); fclose(f); } else Log("WARNING: cannot write %s (%s)", p, strerror(errno));
+}
+
+/* Deathmatch and 1v1 Arenas: AK-47 + Desert Eagle only. The plugins read these files at load; settings left out keep
+   the plugin's defaults. Written on every start in those modes; a config that was there before is kept once as *.before-launcher */
+static const char DM_WEAPONS_JSON[] =
+"{\n"
+"  \"Gameplay Settings\": {\n"
+"    \"Custom Modes\": true,\n"
+"    \"Random Selection Of Modes\": false,\n"
+"    \"Map Start Custom Mode\": 0,\n"
+"    \"Allow Buymenu\": false\n"
+"  },\n"
+"  \"General Settings\": {\n"
+"    \"Hide New Mode Countdown\": true\n"
+"  },\n"
+"  \"Weapons Restrict\": {\n"
+"    \"Weapons\": {}\n"
+"  },\n"
+"  \"Custom Modes\": {\n"
+"    \"0\": {\n"
+"      \"Name\": \"AK-47 + Desert Eagle\",\n"
+"      \"Interval\": 86400,\n"
+"      \"Armor\": 2,\n"
+"      \"OnlyHS\": false,\n"
+"      \"KnifeDamage\": true,\n"
+"      \"RandomWeapons\": false,\n"
+"      \"CenterMessageText\": \"\",\n"
+"      \"PrimaryWeapons\": [ \"weapon_ak47\" ],\n"
+"      \"SecondaryWeapons\": [ \"weapon_deagle\" ],\n"
+"      \"Utilities\": [],\n"
+"      \"ExecuteCommands\": []\n"
+"    }\n"
+"  },\n"
+"  \"ConfigVersion\": 1\n"
+"}\n";
+static const char K4_WEAPONS_JSON[] =
+"{\n"
+"  \"round-settings\": [\n"
+"    {\n"
+"      \"TranslationName\": \"k4.rounds.rifle\",\n"
+"      \"TeamSize\": 1,\n"
+"      \"PrimaryWeapon\": \"weapon_ak47\",\n"
+"      \"SecondaryWeapon\": \"weapon_deagle\",\n"
+"      \"UsePreferredPrimary\": false,\n"
+"      \"UsePreferredSecondary\": false,\n"
+"      \"Armor\": true,\n"
+"      \"Helmet\": true,\n"
+"      \"EnabledByDefault\": true\n"
+"    }\n"
+"  ],\n"
+"  \"ConfigVersion\": 10\n"
+"}\n";
+static void WritePluginCfg(const Cfg *c)
+{
+    const char *dir, *name, *body;
+    if (c->mode == MODE_DM) { dir = "Deathmatch"; name = "Deathmatch.json"; body = DM_WEAPONS_JSON; }
+    else if (c->mode == MODE_ARENAS) { dir = "K4-Arenas"; name = "K4-Arenas.json"; body = K4_WEAPONS_JSON; }
+    else return;
+    char d[PATHN], p[PATHN + 64], bak[PATHN + 96];
+    snprintf(d, sizeof d, "%s/game/csgo/addons/counterstrikesharp/configs/plugins/%s", c->root, dir);
+    snprintf(p, sizeof p, "%s/%s", d, name); snprintf(bak, sizeof bak, "%s.before-launcher", p);
+    char cmd[PATHN + 32]; snprintf(cmd, sizeof cmd, "%s/game/csgo/addons/counterstrikesharp/configs/plugins", c->root);
+    mkdir(cmd, 0755); mkdir(d, 0755);
+    struct stat st;
+    if (stat(p, &st) == 0 && stat(bak, &st) != 0) {
+        FILE *in = fopen(p, "rb"), *out = in ? fopen(bak, "wb") : NULL; char b[4096]; size_t n;
+        if (in && out) while ((n = fread(b, 1, sizeof b, in)) > 0) fwrite(b, 1, n, out);
+        if (in) fclose(in);
+        if (out) fclose(out);
+    }
+    FILE *f = fopen(p, "wb");
+    if (f) { fputs(body, f); fclose(f); Log("Weapons: AK-47 + Desert Eagle only (%s).", name); }
+    else Log("WARNING: cannot write %s (%s) - the plugin keeps its own weapon settings.", p, strerror(errno));
 }
 
 /* ------------------------------------------------------------ run state (for stop / rcon from another shell) */
@@ -520,6 +596,7 @@ static int CmdStart(Cfg *c)
     if (c->mode == MODE_ARENAS && !IsWorkshopId(c->map))
         Log("Note: arenas needs an arena map (am_...) for more than one pair: set the map to its Workshop ID (cs2-server config set map <id>).");
     WriteModeCfg(c);
+    WritePluginCfg(c);
 
     /* tick */
     if (c->tick > 64) {
@@ -681,6 +758,7 @@ static void Usage(void)
 "  check                       server build and plugin versions vs latest\n"
 "  mode <competitive|wingman|practice|retakes|deathmatch|arenas>\n"
 "                              deathmatch: CS2-Deathmatch plugin + expert bots filling the free slots\n"
+"                              deathmatch and arenas: AK-47 + Desert Eagle only\n"
 "                              arenas: K4-Arenas 1v1 ladder (+ bots); use an am_ map: --map <Workshop ID>\n"
 "Run\n"
 "  start [options]             run in the foreground (use tmux/screen or 'systemd'); restores 64 on exit\n"
