@@ -51,7 +51,7 @@
 enum {
     ID_ROOT = 200, ID_BROWSE, ID_SCMD, ID_BROWSE2, ID_NAME, ID_PASS, ID_RCON, ID_PORT, ID_MAP, ID_MAXPL, ID_MODE, ID_TICK,
     ID_LAN, ID_NET, ID_GSLT, ID_NOPLUG, ID_INSTALL, ID_PLUGINS, ID_CHECK, ID_FIREWALL, ID_START, ID_STOP,
-    ID_RESTORE, ID_LOG, ID_PAUSE, ID_CANCEL, ID_PROG, ID_PSTAT, ID_CMD, ID_SEND, ID_DEBUG, ID_OPENLOGS,
+    ID_RESTORE, ID_LOG, ID_PAUSE, ID_CANCEL, ID_PROG, ID_PSTAT, ID_CMD, ID_SEND, ID_DEBUG, ID_SKINS, ID_OPENLOGS,
     ID_TAB, ID_CONSOLE, ID_PLIST, ID_PREFRESH, ID_PKICK, ID_PBAN, ID_PBANS, ID_PPROFILE, ID_PTEAM1, ID_PTEAM2, ID_PSTAT2,
     ID_T1NAME, ID_T1, ID_T2NAME, ID_T2, ID_PPT, ID_SERIES, ID_SIDES, ID_MAPS, ID_EXTRAMAPS, ID_RESOLVE, ID_LOADMATCH, ID_ENDMATCH, ID_MSTAT, ID_CONCLEAR,
     ID_CLOCAL, ID_CEXT, ID_CPORT, ID_CPASS, ID_CSHOWPW, ID_CCMDL, ID_CCMDE, ID_CLINKL, ID_CLINKE, ID_CCOPY1, ID_CCOPY2, ID_CCOPY3, ID_CCOPY4, ID_CEXTREF, ID_CNOTE, ID_CRCON, ID_CCOPYR, ID_CONHOST, ID_EMBED, ID_INFO, ID_INFOCHECK, ID_MAPMODE, ID_MS1, ID_MS2, ID_MS3, ID_MS4, ID_MS5, ID_CHMAP, ID_CHMAPBTN, ID_PLUGCHECK,
@@ -60,7 +60,7 @@ enum {
 };
 
 static HWND g_wnd, g_log;
-static HWND g_root, g_scmd, g_name, g_pass, g_rcon, g_port, g_map, g_maxpl, g_mode, g_tick, g_lan, g_net, g_gslt, g_noplug, g_debug;
+static HWND g_root, g_scmd, g_name, g_pass, g_rcon, g_port, g_map, g_maxpl, g_mode, g_tick, g_lan, g_net, g_gslt, g_noplug, g_debug, g_skins;
 static HWND g_btn[7];   /* install, plugins, check, firewall, start, stop, restore */
 static HWND g_prog, g_pstat, g_pause, g_cancel, g_cmd, g_send;
 static HANDLE g_srvIn = NULL;               /* pseudo console input of the running server */
@@ -190,7 +190,7 @@ static void Log(const WCHAR *fmt, ...)
 /* ------------------------------------------------------------ settings */
 typedef struct {
     WCHAR root[MAX_PATH], scmd[MAX_PATH], name[128], pass[128], rcon[128], map[64], gslt[128];
-    int port, maxpl, mode, tick, lan, noplug, debug;
+    int port, maxpl, mode, tick, lan, noplug, debug, skins;
 } Cfg;
 
 static void LogConnInfo(const Cfg *c);
@@ -207,6 +207,7 @@ static void ReadUi(Cfg *c)
     c->lan = SendMessageW(g_lan, BM_GETCHECK, 0, 0) == BST_CHECKED;
     c->noplug = SendMessageW(g_noplug, BM_GETCHECK, 0, 0) == BST_CHECKED;
     c->debug = SendMessageW(g_debug, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    c->skins = SendMessageW(g_skins, BM_GETCHECK, 0, 0) == BST_CHECKED;
     /* strip trailing backslash */
     size_t L = wcslen(c->root); while (L > 3 && c->root[L - 1] == L'\\') c->root[--L] = 0;
     L = wcslen(c->scmd); while (L > 3 && c->scmd[L - 1] == L'\\') c->scmd[--L] = 0;
@@ -222,7 +223,7 @@ static void SaveCfg(const Cfg *c)
     WS(L"root", c->root); WS(L"steamcmd", c->scmd); WS(L"name", c->name); WS(L"password", c->pass); WS(L"rcon", c->rcon);
     WS(L"map", c->map); WS(L"gslt", c->gslt);
     WI(L"port", c->port); WI(L"maxplayers", c->maxpl); WI(L"mode", c->mode); WI(L"tick", c->tick);
-    WI(L"lan", c->lan); WI(L"noplugins", c->noplug); WI(L"debug", c->debug);
+    WI(L"lan", c->lan); WI(L"noplugins", c->noplug); WI(L"debug", c->debug); WI(L"skins", c->skins);
 }
 static void LoadCfgToUi(void)
 {
@@ -239,6 +240,7 @@ static void LoadCfgToUi(void)
     SendMessageW(lan ? g_lan : g_net, BM_SETCHECK, BST_CHECKED, 0);
     SendMessageW(g_noplug, BM_SETCHECK, GetPrivateProfileIntW(L"server", L"noplugins", 0, g_ini) ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(g_debug, BM_SETCHECK, GetPrivateProfileIntW(L"server", L"debug", 0, g_ini) ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(g_skins, BM_SETCHECK, GetPrivateProfileIntW(L"server", L"skins", 1, g_ini) ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
 /* ----------------------------------------------------------- processes */
@@ -331,7 +333,7 @@ static BOOL IsWorkshopId(const WCHAR *m)
 static void WriteModeCfg(const Cfg *c)
 {
     WCHAR p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%s\\game\\csgo\\cfg\\cs2launcher_%s.cfg", c->root, MODES[c->mode]);
-    const char *body; char buf[1024];
+    const char *body; char buf[2048];
     switch (c->mode) {
     case 0: body = "// CS2 128-Tick - competitive (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
     case 1: body = "// CS2 128-Tick - wingman (MatchZy)\nmatchzy_autostart_mode 1\nmp_autokick 0\nsv_allow_votes 0\n"; break;
@@ -344,6 +346,7 @@ static void WriteModeCfg(const Cfg *c)
                  "mp_autokick 0\nsv_allow_votes 0\nmp_autoteambalance 0\nmp_limitteams 0\n"
                  "bot_difficulty 3\nbot_chatter off\nbot_join_after_player 0\nbot_quota_mode fill\nbot_kick\nbot_quota %d\n"
                  "mp_ct_default_primary weapon_ak47\nmp_t_default_primary weapon_ak47\nmp_ct_default_secondary weapon_deagle\nmp_t_default_secondary weapon_deagle\n"
+                 "mp_death_drop_healthshot 0\nammo_item_limit_healthshot 0\nmp_items_prohibited 57\nmp_weapons_allow_zeus 0\n"
                  "mp_buy_anywhere 0\nmp_buytime 0\nmp_warmuptime 0\nmp_warmup_end\n",
                  c->maxpl > 1 ? c->maxpl : 10);
         body = buf; break;
@@ -405,8 +408,32 @@ static const char K4_WEAPONS_JSON[] =
 "  ],\n"
 "  \"ConfigVersion\": 10\n"
 "}\n";
+/* Deathmatch: the CS2-Deathmatch plugin runs cfg/deathmatch/deathmatch.cfg on every map. Its own default turns sv_cheats on,
+   allows the Zeus and turns infinite ammo off, so the launcher writes this one instead (the old file is kept once as *.before-launcher). */
+static const char DM_GAME_CFG[] =
+"// Written by the CS2 128-Tick Server Launcher on every Deathmatch start.\n"
+"// AK-47 + Desert Eagle only, no healthshots, no Zeus, no grenades. Infinite ammo comes from the CS2128Vote plugin.\n"
+"mp_timelimit 30\nmp_maxrounds 0\nsv_disable_radar 1\nsv_alltalk 1\nmp_warmuptime 0\nmp_freezetime 1\n"
+"mp_death_drop_grenade 0\nmp_death_drop_gun 0\nmp_drop_grenade_enable 0\nmp_death_drop_c4 0\nmp_death_drop_taser 0\n"
+"mp_defuser_allocation 0\nmp_solid_teammates 1\nmp_give_player_c4 0\nmp_playercashawards 0\nmp_teamcashawards 0\n"
+"cash_team_bonus_shorthanded 0\nmp_autokick 0\nmp_match_restart_delay 10\nmp_weapons_allow_zeus 0\n"
+"// no healthshots: none dropped, none carried, none given\n"
+"mp_death_drop_healthshot 0\nammo_item_limit_healthshot 0\nmp_items_prohibited 57\n"
+"mp_t_default_grenades \"\"\nmp_ct_default_grenades \"\"\n"
+"// needed by the Deathmatch plugin\n"
+"mp_max_armor 0\nmp_weapons_allow_typecount -1\nmp_hostages_max 0\nmp_buy_allow_grenades 0\n";
 static void WritePluginCfg(const Cfg *c)
 {
+    if (c->mode == MODE_DM) {
+        WCHAR dd[MAX_PATH], dp[MAX_PATH], db[MAX_PATH];
+        _snwprintf(dd, MAX_PATH, L"%s\\game\\csgo\\cfg\\deathmatch", c->root);
+        _snwprintf(dp, MAX_PATH, L"%s\\deathmatch.cfg", dd); _snwprintf(db, MAX_PATH, L"%s.before-launcher", dp);
+        SHCreateDirectoryExW(NULL, dd, NULL);
+        if (tp_exists(dp) && !tp_exists(db)) CopyFileW(dp, db, TRUE);
+        FILE *g = _wfopen(dp, L"wb");
+        if (g) { fputs(DM_GAME_CFG, g); fclose(g); Log(L"Deathmatch: no healthshots, no Zeus (cfg\\deathmatch\\deathmatch.cfg)."); }
+        else Log(L"WARNING: cannot write %s", dp);
+    }
     const WCHAR *dir, *name; const char *body;
     if (c->mode == MODE_DM) { dir = L"Deathmatch"; name = L"Deathmatch.json"; body = DM_WEAPONS_JSON; }
     else if (c->mode == MODE_ARENAS) { dir = L"K4-Arenas"; name = L"K4-Arenas.json"; body = K4_WEAPONS_JSON; }
@@ -2386,6 +2413,21 @@ static void MlOpenPage(void)
 }
 
 /* ---- at Start: map list, state for the plugin, the plugin itself */
+static void DelTree(const WCHAR *dir)
+{
+    WCHAR p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%s\\*", dir);
+    WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW(p, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+            WCHAR a[MAX_PATH]; _snwprintf(a, MAX_PATH, L"%s\\%s", dir, fd.cFileName);
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) DelTree(a);
+            else { SetFileAttributesW(a, FILE_ATTRIBUTE_NORMAL); DeleteFileW(a); }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryW(dir);
+}
 static BOOL CopyDirFiles(const WCHAR *src, const WCHAR *dst)
 {
     WCHAR p[MAX_PATH]; _snwprintf(p, MAX_PATH, L"%s\\*", src);
@@ -2414,6 +2456,15 @@ static void MapsPrepareStart(const Cfg *c)
     if (GetFileAttributesW(src) == INVALID_FILE_ATTRIBUTES) Log(L"WARNING: plugin\\CS2128Vote is missing next to the launcher - !rtv / !rtg are off. Unzip the whole download.");
     else if (CopyDirFiles(src, dst)) Log(L"!rtv / !rtg plugin (CS2128Vote) in place.");
     else Log(L"WARNING: could not copy the !rtv / !rtg plugin to %s", dst);
+    /* skins: copied when ticked; when unticked the plugin folder is removed (players' saved loadouts in configs\plugins\CS2128Skins stay) */
+    _snwprintf(src, MAX_PATH, L"%s\\plugin\\CS2128Skins", exe);
+    _snwprintf(dst, MAX_PATH, L"%s\\game\\csgo\\addons\\counterstrikesharp\\plugins\\CS2128Skins", c->root);
+    if (!c->skins) {
+        if (GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES) { DelTree(dst); Log(L"Skins plugin off (\"Skins plugin\" unticked) - removed from the server."); }
+    }
+    else if (GetFileAttributesW(src) == INVALID_FILE_ATTRIBUTES) Log(L"WARNING: plugin\\CS2128Skins is missing next to the launcher - !ws skins are off. Unzip the whole download.");
+    else if (CopyDirFiles(src, dst)) Log(L"!ws skins plugin (CS2128Skins) in place - LAN / -insecure use only (Valve's rules: a GSLT can be banned for skin plugins).");
+    else Log(L"WARNING: could not copy the skins plugin to %s", dst);
 }
 /* !rtg: the plugin wrote switch.txt and quit the server - take the new mode and map */
 static BOOL TakeSwitch(Cfg *c)
@@ -2729,7 +2780,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l)
         LBL(L"GSLT:", 250, y, 35); g_gslt = EDT(ID_GSLT, 290, y, 215, ES_PASSWORD);
         g_noplug = Mk(h, L"BUTTON", L"Run without plugins", BS_AUTOCHECKBOX | WS_TABSTOP, 0, 515, y, 130, 22, ID_NOPLUG);
         y += 26;
-        g_debug = Mk(h, L"BUTTON", L"Debug window (separate console that stays open after it exits)", BS_AUTOCHECKBOX | WS_TABSTOP, 0, 105, y, 380, 22, ID_DEBUG);
+        g_debug = Mk(h, L"BUTTON", L"Debug window (stays open after exit)", BS_AUTOCHECKBOX | WS_TABSTOP, 0, 105, y, 225, 22, ID_DEBUG);
+        g_skins = Mk(h, L"BUTTON", L"Skins plugin (!ws)", BS_AUTOCHECKBOX | WS_TABSTOP, 0, 335, y, 140, 22, ID_SKINS);
         Mk(h, L"BUTTON", L"Open logs", WS_TABSTOP, 0, 535, y, 75, 22, ID_OPENLOGS);
         y += 32;
         const WCHAR *bt[7] = { L"Install / Update", L"Install plugins", L"Check updates", L"Fix firewall", L"Start", L"Stop", L"Restore 64 tick" };
