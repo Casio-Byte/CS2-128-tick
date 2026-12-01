@@ -124,7 +124,7 @@ public class VotePlugin : BasePlugin
     // ------------------------------------------------------------------ helpers
     static List<CCSPlayerController> Humans() =>
         Utilities.GetPlayers().Where(p => p is { IsValid: true, IsBot: false, IsHLTV: false } &&
-                                          p.Connected == PlayerConnectedState.PlayerConnected).ToList();
+                                          p.Connected == PlayerConnectedState.Connected).ToList();
 
     static void All(string msg) => Server.PrintToChatAll($" {ChatColors.Green}[Vote]{ChatColors.Default} {msg}");
     static void Tell(CCSPlayerController p, string msg) => p.PrintToChat($" {ChatColors.Green}[Vote]{ChatColors.Default} {msg}");
