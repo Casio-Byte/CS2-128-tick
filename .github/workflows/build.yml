@@ -111,4 +111,16 @@ jobs:
           $B mode retakes
           find "$P" -maxdepth 2 -name 'RetakesPlugin.dll' | grep -v disabled
           find "$P/disabled" -maxdepth 2 -name 'MatchZy.dll' | grep -q .
+          $B mode deathmatch
+          find "$P" -maxdepth 2 -name 'Deathmatch.dll' | grep -v disabled
+          find "$P/disabled" -maxdepth 2 -name 'RetakesPlugin.dll' | grep -q .
+          $B mode arenas
+          find "$P" -maxdepth 2 -name 'K4-Arenas.dll' | grep -v disabled
+          find "$P" -maxdepth 2 -name 'K4-Arenas-Bots.dll' | grep -v disabled
+          find "$P/disabled" -maxdepth 2 -name 'Deathmatch.dll' | grep -q .
+          test -f "$S/game/csgo/addons/counterstrikesharp/shared/K4-ArenaSharedApi/K4-ArenaSharedApi.dll"
+          ! find "$S/game/csgo/addons" -name '__MACOSX' -o -name '._*' | grep -q .
+          $B mode competitive
+          find "$P" -maxdepth 2 -name 'MatchZy.dll' | grep -v disabled
+          test "$(ls "$P" | grep -cv '^disabled$')" = 1
           $B check

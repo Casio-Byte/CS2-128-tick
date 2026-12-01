@@ -88,6 +88,7 @@ extract() { # file -> dir
     *.tar.gz|*.tgz) tar -xzf "$1" -C "$x" || die "could not unpack ${1##*/}" ;;
     *) die "unknown archive ${1##*/}" ;;
   esac
+  rm -rf "$x/__MACOSX"; find "$x" -name '._*' -type f -exec rm -f {} + 2>/dev/null || true   # macOS zip junk
   printf '%s\n' "$x"
 }
 merge() { mkdir -p "$2"; cp -a "$1/." "$2/"; }
@@ -95,7 +96,7 @@ merge() { mkdir -p "$2"; cp -a "$1/." "$2/"; }
 # Install a CounterStrikeSharp plugin archive whatever its layout; prints the plugin folders it filled
 # (';' between them). dllpattern may be empty for an add-on zip (no main-dll check then).
 install_plugin_zip() { # root file dllpattern
-  x=$(extract "$2"); css=$(cssdir "$1"); cg=$(csgo "$1")
+  x=$(extract "$2"); css=$(cssdir "$1"); cg=$(csgo "$1"); fb=''
   addons=$(find "$x" -maxdepth 3 -type d -name addons | head -1)
   if [ -n "$addons" ]; then
     merge "$addons" "$cg/addons"
@@ -108,23 +109,18 @@ install_plugin_zip() { # root file dllpattern
     else
       dll=$(find "$x" -type f -name "${3:-*.dll}" | head -1); [ -n "$dll" ] || die "no plugin dll in ${2##*/}"
       dir=${dll%/*}
-      if [ "$dir" = "$x" ]; then n=${dll##*/}; merge "$x" "$css/plugins/${n%.dll}"
-      else merge "$dir" "$css/plugins/${dir##*/}"; fi
+      if [ "$dir" = "$x" ]; then n=${dll##*/}; fb=${n%.dll}; merge "$x" "$css/plugins/$fb"
+      else fb=${dir##*/}; merge "$dir" "$css/plugins/$fb"; fi
     fi
   fi
   if [ -n "$3" ]; then
     found=$(find "$css/plugins" -mindepth 2 -maxdepth 2 -type f -name "$3" 2>/dev/null | grep -v '/disabled/' | head -1)
     [ -n "$found" ] || die "installed, but $3 not found under plugins"
   fi
-  # plugin folders holding a dll from this archive
-  out=''
-  for d in "$css"/plugins/*/; do
-    d=${d%/}; b=${d##*/}; [ "$b" = disabled ] && continue; [ -d "$d" ] || continue
-    for n in $(find "$x" -type f -name '*.dll' | sed 's#.*/##' | sort -u); do
-      if [ -f "$d/$n" ]; then case ";$out;" in *";$b;"*) ;; *) out="${out:+$out;}$b" ;; esac; break; fi
-    done
-  done
-  printf '%s\n' "$out"
+  # plugin folders = the folders directly under plugins/ in the archive (or the one made above)
+  out=$(find "$x" -type d -path '*/plugins/*' | awk -F/ '{ for (i = 1; i < NF; i++) if ($i == "plugins") { print $(i + 1); break } }' |
+        grep -v '^disabled$' | sort -u | paste -sd ';' -)
+  printf '%s\n' "${out:-$fb}"
 }
 
 set_metamod() { # root on|off

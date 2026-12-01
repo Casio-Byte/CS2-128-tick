@@ -82,6 +82,7 @@ function Expand-Any($file) {
         foreach ($e in $z.Entries) {
           $rel = $e.FullName -replace '\\', '/'
           if ($rel.StartsWith('/') -or $rel -match '(^|/)\.\.(/|$)') { continue }
+          if ($rel -like '__MACOSX/*' -or $rel -match '(^|/)\._[^/]*$') { continue }   # macOS zip junk
           $out = Join-Path $dst ($rel -replace '/', '\')
           if ($rel.EndsWith('/')) { New-Item -ItemType Directory -Force -Path $out | Out-Null; continue }
           New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
@@ -95,6 +96,7 @@ function Expand-Any($file) {
     $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
     & $tar -xf $file -C $dst | Out-Null
     if ($LASTEXITCODE) { throw "could not unpack $file" }
+    Remove-Item (Join-Path $dst '__MACOSX') -Recurse -Force -ErrorAction SilentlyContinue
   }
   return $dst
 }
@@ -108,6 +110,7 @@ function Merge($src, $dst) {
 function Install-PluginZip($root, $file, $dllPattern) {
   $x = Expand-Any $file
   $css = CssDir $root
+  $fb = $null
   $addons = Get-ChildItem -Path $x -Directory -Recurse -Depth 2 | Where-Object { $_.Name -eq 'addons' } | Select-Object -First 1
   if ($addons) {
     Merge $addons.FullName (Join-Path (Csgo $root) 'addons')
@@ -127,15 +130,15 @@ function Install-PluginZip($root, $file, $dllPattern) {
       if (-not $dll) { throw "no plugin dll in $file" }
       $dir = $dll.Directory
       if ($dir.FullName -eq (Get-Item $x).FullName) {
-        $name = [IO.Path]::GetFileNameWithoutExtension($dll.Name)
-        Merge $x (Join-Path $css "plugins\$name")
-      } else { Merge $dir.FullName (Join-Path $css "plugins\$($dir.Name)") }
+        $fb = [IO.Path]::GetFileNameWithoutExtension($dll.Name)
+        Merge $x (Join-Path $css "plugins\$fb")
+      } else { $fb = $dir.Name; Merge $dir.FullName (Join-Path $css "plugins\$fb") }
     }
   }
-  # plugin folders this zip filled: plugins\<folder>\<dll from the zip>
-  $names = Get-ChildItem -Path $x -Recurse -Filter '*.dll' | ForEach-Object Name | Select-Object -Unique
-  $folders = @(Get-ChildItem -Path (Join-Path $css 'plugins') -Directory | Where-Object { $_.Name -ne 'disabled' } |
-             Where-Object { $d = $_.FullName; $names | Where-Object { Test-Path -LiteralPath (Join-Path $d $_) } } | ForEach-Object Name)
+  # plugin folders = the folders directly under plugins\ in the archive (or the one made above)
+  $folders = @(Get-ChildItem -Path $x -Directory -Recurse | Where-Object { $_.Parent.Name -eq 'plugins' -and $_.Name -ne 'disabled' } |
+             ForEach-Object Name | Select-Object -Unique)
+  if (-not $folders -and $fb) { $folders = @($fb) }
   if ($dllPattern) {
     $found = Get-ChildItem -Path (Join-Path $css 'plugins') -Recurse -Filter $dllPattern -ErrorAction SilentlyContinue |
              Where-Object { $_.Directory.Parent.Name -eq 'plugins' } | Select-Object -First 1
