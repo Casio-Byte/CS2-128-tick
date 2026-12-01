@@ -65,7 +65,14 @@ function Download($url, $name) {
   $ext = [IO.Path]::GetExtension($name); if ($name -like '*.tar.gz') { $ext = '.tar.gz' }
   $f = Join-Path $tmp ('d' + $ext)
   Say "  downloading $name"
-  Invoke-WebRequest -Uri $url -OutFile $f -Headers @{ 'User-Agent' = 'cs2-server-launcher' } -UseBasicParsing
+  # GitHub's download servers sometimes answer with an odd error (e.g. 618): try up to 4 times
+  for ($i = 1; ; $i++) {
+    try { Invoke-WebRequest -Uri $url -OutFile $f -Headers @{ 'User-Agent' = 'cs2-server-launcher' } -UseBasicParsing; break }
+    catch {
+      if ($i -ge 4) { throw "download failed: $url ($($_.Exception.Message))" }
+      Say "  download failed, retrying in $($i * 5) s"; Start-Sleep -Seconds ($i * 5)
+    }
+  }
   return $f
 }
 
