@@ -122,5 +122,5 @@ jobs:
           ! find "$S/game/csgo/addons" -name '__MACOSX' -o -name '._*' | grep -q .
           $B mode competitive
           find "$P" -maxdepth 2 -name 'MatchZy.dll' | grep -v disabled
-          test "$(ls "$P" | grep -cv '^disabled$')" = 1
+          test "$(find "$P" -mindepth 1 -maxdepth 1 -type d ! -name disabled | wc -l)" = 1   # only MatchZy loaded
           $B check
