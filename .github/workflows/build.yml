@@ -32,7 +32,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 zip
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
       - name: Build, test and package (incl. the !rtv / !rtg plugin)
         run: REQUIRE_PLUGIN=1 ./build.sh package
       - name: Release files contain the plugin

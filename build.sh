@@ -5,7 +5,7 @@
 #   ./build.sh windows    dist/windows/cs2_tick_launcher.exe, cs2_server_launcher.exe, ticktest_runner.exe
 #   ./build.sh linux      dist/linux/cs2-server   (static x86-64 binary)
 #   ./build.sh test       self-test of the Linux patch layer (no Valve files needed)
-#   ./build.sh plugin     dist/plugin/CS2128Vote/CS2128Vote.dll (!rtv / !rtg; needs the .NET 8 SDK)
+#   ./build.sh plugin     dist/plugin/CS2128Vote/CS2128Vote.dll (!rtv / !rtg; needs the .NET 10 SDK)
 #   ./build.sh package    windows + linux + test, then the release files in dist/release/:
 #                           CS2-128-Client-Launcher.zip
 #                           CS2-128-Server-Launcher.zip
@@ -58,11 +58,11 @@ run_tests() {
   sh -n linux-server/cs2server.sh && echo "cs2server.sh: syntax ok"
 }
 
-# !rtv / !rtg CounterStrikeSharp plugin (C#). Needs the .NET 8 SDK; GitHub Actions builds it for the releases.
+# !rtv / !rtg CounterStrikeSharp plugin (C#). Needs the .NET 10 SDK; GitHub Actions builds it for the releases.
 build_plugin() {
   if ! command -v dotnet >/dev/null; then
     if [ -f dist/plugin/CS2128Vote/CS2128Vote.dll ]; then echo "dotnet not found - using the existing dist/plugin/CS2128Vote"; return 0; fi
-    if [ "${REQUIRE_PLUGIN:-0}" = 1 ]; then echo "dotnet (the .NET 8 SDK) is needed to build the !rtv / !rtg plugin" >&2; exit 1; fi
+    if [ "${REQUIRE_PLUGIN:-0}" = 1 ]; then echo "dotnet (the .NET 10 SDK) is needed to build the !rtv / !rtg plugin" >&2; exit 1; fi
     echo "dotnet not found - the server releases are packaged without the !rtv / !rtg plugin" >&2; return 0
   fi
   rm -rf dist/plugin/CS2128Vote

@@ -17,4 +17,4 @@ The launchers copy it into `game/csgo/addons/counterstrikesharp/plugins/CS2128Vo
 | `cs2l_rtv_ratio` | `0.6` | share of the players needed to start a vote |
 | `cs2l_vote_time` | `20` | seconds a vote stays open |
 
-Build: `./build.sh plugin` (needs the .NET 8 SDK) → `dist/plugin/CS2128Vote/CS2128Vote.dll`. GitHub Actions builds it for the release files.
+Build: `./build.sh plugin` (needs the .NET 10 SDK) → `dist/plugin/CS2128Vote/CS2128Vote.dll`. GitHub Actions builds it for the release files.
